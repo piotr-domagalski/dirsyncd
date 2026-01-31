@@ -15,32 +15,35 @@ static const cyaml_config_t config = {
     .log_level = CYAML_LOG_WARNING,
 };
 
-void config_parse_server(char *config_path) {
-    run_as = RUN_AS_SERVER;
+enum RUN_AS config_parse_server(char *config_path, conf_server_config_t **server_conf) {
     cyaml_err_t err = cyaml_load_file(
         config_path, &config,
-        &server_config_schema, (cyaml_data_t **)&server_conf, NULL);
+        &server_config_schema, (cyaml_data_t **)server_conf, NULL);
     if (err != CYAML_OK) {
         fprintf(stderr, "load failed\n");
         exit(EXIT_FAILURE);
     }
 
-    schema_dbg_print_server_config(server_conf, 0);
+    schema_dbg_print_server_config(*server_conf, 0);
+    return RUN_AS_SERVER;
 }
 
-void config_parse_client(char *config_path) {
+enum RUN_AS config_parse_client(char *config_path, conf_client_config_t **client_conf) {
     cyaml_err_t err = cyaml_load_file(
         config_path, &config,
-        &client_config_schema, (cyaml_data_t **)&client_conf, NULL);
+        &client_config_schema, (cyaml_data_t **)client_conf, NULL);
     if (err != CYAML_OK) {
         fprintf(stderr, "load failed\n");
         exit(EXIT_FAILURE);
     }
 
-    schema_dbg_print_client_config(client_conf, 0);
+    schema_dbg_print_client_config(*client_conf, 0);
+    return RUN_AS_CLIENT;
 }
 
-void config_parse(char *config_path) {
+enum RUN_AS config_parse(char *config_path, 
+                         conf_server_config_t **server_conf,
+                         conf_client_config_t **client_conf) {
     int fd = open(config_path, O_RDONLY);
     // read first line
     char buf[64];
@@ -49,16 +52,18 @@ void config_parse(char *config_path) {
     close(fd);
 
     if (0 == strncmp("server:", buf, 7)) {
-        config_parse_server(config_path);
+        return config_parse_server(config_path, server_conf);
     } else if (0 == strncmp("client:", buf, 7)) {
-        config_parse_client(config_path);
+        return config_parse_client(config_path, client_conf);
     } else {
         fprintf(stderr, "ERROR: cannot determine config type as it doesn't start with a server or client field");
         exit(EXIT_FAILURE);
     }
 }
 
-void config_free() {
+void config_free(enum RUN_AS run_as,
+                 conf_server_config_t *server_conf,
+                 conf_client_config_t *client_conf) {
     if (RUN_AS_SERVER == run_as) {
         cyaml_err_t err = cyaml_free(&config, &server_config_schema, server_conf, 0);
         if(err != CYAML_OK) {
