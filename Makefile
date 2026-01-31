@@ -3,7 +3,7 @@ BINDIR=tgt
 SRCDIR=src
 INCLUDEDIR=include
 
-SOURCES=dirsyncd.c config_schema.c
+SOURCES=dirsyncd.c config_schema.c config.c
 SRCFILES=$(patsubst %, ${SRCDIR}/%.c, $(SOURCES))
 OBJFILES=$(patsubst %.c, ${BUILDDIR}/%.o, $(SOURCES))
 
