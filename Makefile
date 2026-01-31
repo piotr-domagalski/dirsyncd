@@ -1,0 +1,31 @@
+BUILDDIR=build
+BINDIR=tgt
+SRCDIR=src
+INCLUDEDIR=include
+
+SOURCES=dirsyncd.c config_schema.c
+SRCFILES=$(patsubst %, ${SRCDIR}/%.c, $(SOURCES))
+OBJFILES=$(patsubst %.c, ${BUILDDIR}/%.o, $(SOURCES))
+
+CC = gcc
+override CFLAGS += -Wall -I ${INCLUDEDIR} -lcyaml
+
+${BINDIR}/dirsyncd: ${BINDIR} $(OBJFILES)
+	${CC} ${CFLAGS} -o $@ $(filter-out $<,$^)
+
+${BUILDDIR}/%.o: ${SRCDIR}/%.c ${BUILDDIR}
+	${CC} ${CFLAGS} -c -o $@ $<
+
+${BUILDDIR}:
+	mkdir ${BUILDDIR}
+
+${BINDIR}:
+	mkdir ${BINDIR}
+
+clean:
+	rm -rf ${BUILDDIR}
+
+cleanall: clean
+	rm -rf ${BINDIR}
+
+.PHONY: clean cleanall
