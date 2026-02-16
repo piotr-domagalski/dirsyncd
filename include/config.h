@@ -9,7 +9,7 @@ enum RUN_AS {
     RUN_AS_CLIENT,
 };
 
-enum RUN_AS config_parse(char *config_path, 
+enum RUN_AS config_parse(char *config_path,
                          conf_server_config_t **server_conf,
                          conf_client_config_t **client_conf);
 void config_free(enum RUN_AS run_as,

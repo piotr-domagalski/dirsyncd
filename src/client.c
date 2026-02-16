@@ -1,0 +1,41 @@
+#include <string.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+
+#include "client.h"
+#include "networking.h"
+//#include "lib.h"
+#include "consts.h"
+
+void client_main(conf_client_config_t *client_conf) {
+    in_port_t port = parse_port(client_conf->server.port);
+    struct in_addr server_addr = parse_addr(client_conf->server.address);
+
+    struct sockaddr_in server_sockaddr;
+    memset(&server_sockaddr, 0, sizeof(struct sockaddr_in));
+    server_sockaddr.sin_family = AF_INET;
+    server_sockaddr.sin_port = htons(port);
+    server_sockaddr.sin_addr = server_addr;
+
+    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (-1 == sock) {
+        perror("socket() failed");
+        exit(EXIT_FAILURE);
+    }
+
+    if (-1 == connect(sock, (struct sockaddr*) &server_sockaddr, sizeof(struct sockaddr_in))) {
+        perror("connect() failed");
+        exit(EXIT_FAILURE);
+    }
+
+    char buf[64];
+    sprintf(buf, "Hello from %s!", client_conf->client.name);
+    ssize_t msglen = send(sock, buf, strlen(buf), 0);
+    if (-1 == msglen) {
+        perror("send() failed");
+        exit(EXIT_FAILURE);
+    }
+};
