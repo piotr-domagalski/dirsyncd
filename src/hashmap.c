@@ -41,7 +41,7 @@ void hashmap_resize(hashmap_t *map, size_t new_size_exp) {
     map->size_exp = new_size_exp;
 }
 
-record_t *hashmap_insert(hashmap_t *map, const char *key, const char value_hash[HASH_SIZE]) {
+record_t *hashmap_insert(hashmap_t *map, const char *key, const unsigned char value_hash[HASH_SIZE]) {
     record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
     if(record == NULL) {
         hashmap_resize(map, map->size_exp+1);
@@ -52,7 +52,7 @@ record_t *hashmap_insert(hashmap_t *map, const char *key, const char value_hash[
         }
     }
     unsigned char key_hash[HASH_SIZE];
-    SHA256(key, strlen(key), key_hash);
+    SHA256((const unsigned char *)key, strlen(key), key_hash);
     memcpy(record->key_hash, key_hash, HASH_SIZE);
     memcpy(record->value_hash, value_hash, HASH_SIZE);
     ++map->count;
@@ -77,7 +77,7 @@ int hashmap_delete(hashmap_t *map, const char *key) {
 
 record_t *_hashmap_lookup_backend(record_t *records, unsigned int size_exp, const char *key) {
     unsigned char key_hash[HASH_SIZE];
-    SHA256(key, strlen(key), key_hash);
+    SHA256((const unsigned char *)key, strlen(key), key_hash);
     return _hashmap_lookup_backend_hash(records, size_exp, key_hash);
 }
 

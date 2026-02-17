@@ -21,7 +21,7 @@ void hashmap_free(hashmap_t *map);
 
 void hashmap_resize(hashmap_t *map, size_t new_size_exp);
 
-record_t * hashmap_insert(hashmap_t *map, const char *key, const char value[HASH_SIZE]);
+record_t * hashmap_insert(hashmap_t *map, const char *key, const unsigned char value[HASH_SIZE]);
 record_t *hashmap_lookup(hashmap_t *map, const char *key);
 int hashmap_delete(hashmap_t *map, const char *key);
 
