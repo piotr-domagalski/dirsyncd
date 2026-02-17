@@ -13,10 +13,20 @@
 #include <openssl/sha.h>
 #include <errno.h>
 
+void _hash_file_contents(const char *dir, const char *path, unsigned char hash_dest[HASH_SIZE]);
+void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd);
+
+void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event);
+
 dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf) {
     dirwatcher_t *new_dw = malloc(sizeof(dirwatcher_t));
 
     new_dw->file_hashes = hashmap_create(2);
+
+    memset(new_dw->event_buf, 0, sizeof(new_dw->event_buf));
+    new_dw->event_ptr = NULL;
+    new_dw->event_buf_size = 0;
+
     memset(new_dw->wd2path, 0, sizeof(new_dw->wd2path));
 
     new_dw->infd = inotify_init();
@@ -25,6 +35,16 @@ dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf) {
         exit(EXIT_FAILURE);
     }
 
+    dirwatcher_add_dir(new_dw, dir_conf);
+
+    return new_dw;
+}
+
+void dirwatcher_free(dirwatcher_t *dw) {
+    return;
+}
+
+void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf) {
     int dirfd = open(dir_conf->path, O_DIRECTORY | O_RDONLY);
     if (-1 == dirfd) {
         perror("open() failed");
@@ -35,22 +55,55 @@ dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf) {
         printf("opened dir \"%s\" successfully\n", buf);
     }
 
-    dirwatcher_add_dirs_recursively(new_dw, dirfd);
+    _dirwatcher_add_dir_recurse(dw, dirfd);
 
     close(dirfd);
-
-    return new_dw;
-}
-
-void dirwatcher_free(dirwatcher_t *dirwatcher) {
-    return;
 }
 
 dirwatcher_change_t *dirwatcher_next_event(dirwatcher_t *dw) {
+    if (NULL == dw->event_ptr ||
+        0 == dw->event_buf_size ||
+        dw->event_buf_size == dw->event_ptr - dw->event_buf) {
+        //ran out of events, read from the inotify instance
+        dw->event_buf_size = read(dw->infd, dw->event_buf, sizeof(dw->event_buf));
+        if (-1 == dw->event_buf_size) {
+            perror("read() failed");
+            exit(EXIT_FAILURE);
+        } else {
+            dw->event_ptr = dw->event_buf;
+        }
+    }
+
+    const struct inotify_event *event = (const struct inotify_event *)dw->event_ptr;
+
+    _dirwatcher_dbg_print_inotify_event(event);
+
+    unsigned char hash[HASH_SIZE];
+    _hash_file_contents(dw->wd2path[event->wd], event->name, hash);
+
+    record_t * file_hash_record = hashmap_lookup(dw->file_hashes, event->name);
+    if (NULL == file_hash_record) {
+        printf("AAAAAAAAAAAAAAAAAAAAA: CREATED FILE %s WITH HASH ", event->name);
+        hash_dbg_print(hash);
+        printf("\n");
+    } else if (0 != memcmp(hash, file_hash_record->value_hash, HASH_SIZE)) {
+        printf("AAAAAAAAAAAAAAAAAAAAA: CHANGED FILE %s WITH HASH OLD ", event->name);
+        hash_dbg_print(file_hash_record->value_hash);
+        printf(" NEW ");
+        hash_dbg_print(hash);
+        printf("\n");
+    } else {
+        printf("AAAAAAAAAAAAAAAAAAAAA: FILE %s UNCHANGED\n", event->name);
+    }
+    hashmap_insert(dw->file_hashes, event->name, hash);
+    printf("\n");
+
+    dw->event_ptr += sizeof(struct inotify_event) + event->len;
+
     return NULL;
 }
 
-void hash_file_contents(const char *dir, const char *path, unsigned char hash_dest[HASH_SIZE]) {
+void _hash_file_contents(const char *dir, const char *path, unsigned char hash_dest[HASH_SIZE]) {
     //TODO: switch to EVP_Digest* Functions
     char full_path[PATH_MAX];
     sprintf(full_path, "%s/%s", dir, path);
@@ -66,9 +119,7 @@ void hash_file_contents(const char *dir, const char *path, unsigned char hash_de
     printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
 }
 
-char *wd2path[_POSIX_OPEN_MAX];
-
-void dirwatcher_add_dirs_recursively(dirwatcher_t* dw, int dirfd) {
+void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd) {
     DIR *dir = fdopendir(dirfd);
     if(NULL == dir) {
         perror("fdopendir() failed");
@@ -91,7 +142,7 @@ void dirwatcher_add_dirs_recursively(dirwatcher_t* dw, int dirfd) {
             } else {
                 printf("openat(%d, %s) success\n", dirfd, dir_ent->d_name);
             }
-            dirwatcher_add_dirs_recursively(dw, childfd);
+            _dirwatcher_add_dir_recurse(dw, childfd);
             close(childfd);
         }
     }
@@ -116,4 +167,28 @@ void dirwatcher_add_dirs_recursively(dirwatcher_t* dw, int dirfd) {
     } else {
         printf("inotify_add_watch() successful on \"%s\"\n", path);
     }
+}
+
+void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event) {
+    time_t now = time(NULL);
+    struct tm time;
+    gmtime_r(&now, &time);
+    char time_buf[64];
+    strftime(time_buf, sizeof(time_buf), "%H:%M:%S", &time);
+    printf("%s ", time_buf);
+
+    if (event->mask & IN_ATTRIB) {      printf("IN_ATTRIB:      "); }
+    if (event->mask & IN_CLOSE_WRITE) { printf("IN_CLOSE_WRITE: "); }
+    if (event->mask & IN_CREATE) {      printf("IN_CREATE:      "); }
+    if (event->mask & IN_DELETE) {      printf("IN_DELETE:      "); }
+    if (event->mask & IN_DELETE_SELF) { printf("IN_DELETE_SELF: "); }
+    if (event->mask & IN_MODIFY) {      printf("IN_MODIFY:      "); }
+    if (event->mask & IN_MOVED_FROM) {  printf("IN_MOVED_FROM:  "); }
+    if (event->mask & IN_MOVED_TO) {    printf("IN_MOVED_TO:    "); }
+    printf("\n");
+
+    printf("mask=%x wd=%x cookie=%x", event->mask, event->wd, event->cookie);
+
+    if(0 == event->len) { printf(" no name given\n"); }
+    else { printf(" name=%s\n", event->name); }
 }

@@ -6,11 +6,16 @@
 #include "config.h"
 
 #include <limits.h>
+#include <sys/inotify.h>
+#include <unistd.h>
 
 typedef struct {
     hashmap_t *file_hashes;
     int infd;
-    char inotify_event_buf[INOTIFY_BUFSIZE];
+    char event_buf[INOTIFY_BUFSIZE]
+        __attribute__ ((aligned(__alignof__(struct inotify_event))));
+    char *event_ptr;
+    ssize_t event_buf_size;
     char *wd2path[_POSIX_OPEN_MAX];
 } dirwatcher_t;
 
@@ -23,7 +28,6 @@ void dirwatcher_free(dirwatcher_t *dirwatcher);
 
 dirwatcher_change_t *dirwatcher_next_event(dirwatcher_t *dw);
 
-void hash_file_contents(const char *dir, const char *path, unsigned char hash_dest[HASH_SIZE]);
-void dirwatcher_add_dirs_recursively(dirwatcher_t* dw, int dirfd);
+void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf);
 
 #endif //__DIRWATCHER_H__
