@@ -13,13 +13,32 @@
 #include "hashmap.h"
 
 #include <fcntl.h>
-#include <sys/fanotify.h>
+#include <sys/inotify.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <limits.h> // MAX_PATH
 #include <time.h>
+#include <openssl/sha.h>
 
-void watch_dirs_recursively(int dirfd, int fanfd) {
+void hash_file_contents(const char *dir, const char *path, unsigned char hash_dest[HASH_SIZE]) {
+    //TODO: switch to EVP_Digest* Functions
+    char full_path[PATH_MAX];
+    sprintf(full_path, "%s/%s", dir, path);
+    printf("path: %s\n", full_path);
+
+    int fd = open(full_path, O_RDONLY);
+    char contents[FILE_READ_BUFSIZE];
+    ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE-1);
+    contents[buflen] = '\0';
+    printf("contents:\n%s\n", contents);
+
+    SHA256(contents, buflen, hash_dest);
+    printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
+}
+
+char *wd2path[_POSIX_OPEN_MAX];
+
+void watch_dirs_recursively(int dirfd, int infd) {
     DIR *dir = fdopendir(dirfd);
     if(NULL == dir) {
         perror("fdopendir() failed");
@@ -42,7 +61,7 @@ void watch_dirs_recursively(int dirfd, int fanfd) {
             } else {
                 printf("openat(%d, %s) success\n", dirfd, dir_ent->d_name);
             }
-            watch_dirs_recursively(childfd, fanfd);
+            watch_dirs_recursively(childfd, infd);
             close(childfd);
         }
     }
@@ -52,30 +71,36 @@ void watch_dirs_recursively(int dirfd, int fanfd) {
         exit(EXIT_FAILURE);
     }
 
-    int watch_mask = FAN_ATTRIB | FAN_CLOSE_WRITE | FAN_CREATE |
-                     FAN_DELETE | FAN_DELETE_SELF | FAN_MODIFY |
-                     FAN_MOVED_TO | FAN_MOVED_FROM;
-    int fanflags = FAN_MARK_ADD | FAN_MARK_DONT_FOLLOW | FAN_MARK_ONLYDIR;
-    int wd = fanotify_mark(fanfd, fanflags, watch_mask, dirfd, NULL);
+    char fd_path[PATH_MAX];
+    sprintf(fd_path, "/proc/self/fd/%d", dirfd);
+    char *path = malloc(PATH_MAX);
+    readlink(fd_path, path, PATH_MAX);
+    int watch_mask = IN_ATTRIB | IN_CLOSE_WRITE | IN_CREATE |
+                     IN_DELETE | IN_DELETE_SELF | IN_MODIFY |
+                     IN_MOVED_TO | IN_MOVED_FROM;
+    int wd = inotify_add_watch(infd, path, watch_mask);
+    wd2path[wd] = path;
     if (-1 == wd) {
-        perror("fanotify_mark() failed");
+        perror("inotify_add_watch() failed");
         exit(EXIT_FAILURE);
+    } else {
+        printf("inotify_add_watch() successful on \"%s\"\n", path);
     }
 }
 
-void debug_loop(int fanfd) {
+void debug_loop(int infd, hashmap_t *file_hashes) {
     char buf[INOTIFY_BUFSIZE]
-        __attribute__ ((aligned(__alignof__(struct fanotify_event_metadata))));
+        __attribute__ ((aligned(__alignof__(struct inotify_event))));
 
     while(1) {
-        int buflen = read(fanfd, buf, INOTIFY_BUFSIZE);
+        int buflen = read(infd, buf, INOTIFY_BUFSIZE);
         if (-1 == buflen) {
             perror("read() failed");
             exit(EXIT_FAILURE);
         }
 
         for (char *ptr = buf; ptr < buf + buflen;) {
-            const struct fanotify_event_metadata *event = (const struct fanotify_event_metadata *)ptr;
+            const struct inotify_event *event = (const struct inotify_event *)ptr;
 
             time_t now = time(NULL);
             struct tm time;
@@ -84,26 +109,23 @@ void debug_loop(int fanfd) {
             strftime(time_buf, sizeof buf, "%H:%M:%S", &time);
             printf("%s ", time_buf);
 
-            if (event->mask & FAN_ATTRIB) {      printf("FAN_ATTRIB:      "); }
-            if (event->mask & FAN_CLOSE_WRITE) { printf("FAN_CLOSE_WRITE: "); }
-            if (event->mask & FAN_CREATE) {      printf("FAN_CREATE:      "); }
-            if (event->mask & FAN_DELETE) {      printf("FAN_DELETE:      "); }
-            if (event->mask & FAN_DELETE_SELF) { printf("FAN_DELETE_SELF: "); }
-            if (event->mask & FAN_MODIFY) {      printf("FAN_MODIFY:      "); }
-            if (event->mask & FAN_MOVED_FROM) {  printf("FAN_MOVED_FROM:  "); }
-            if (event->mask & FAN_MOVED_TO) {    printf("FAN_MOVED_TO:    "); }
+            if (event->mask & IN_ATTRIB) {      printf("IN_ATTRIB:      "); }
+            if (event->mask & IN_CLOSE_WRITE) { printf("IN_CLOSE_WRITE: "); }
+            if (event->mask & IN_CREATE) {      printf("IN_CREATE:      "); }
+            if (event->mask & IN_DELETE) {      printf("IN_DELETE:      "); }
+            if (event->mask & IN_DELETE_SELF) { printf("IN_DELETE_SELF: "); }
+            if (event->mask & IN_MODIFY) {      printf("IN_MODIFY:      "); }
+            if (event->mask & IN_MOVED_FROM) {  printf("IN_MOVED_FROM:  "); }
+            if (event->mask & IN_MOVED_TO) {    printf("IN_MOVED_TO:    "); }
             printf("\n");
 
-            /*
             printf("mask=%x wd=%x cookie=%x", event->mask, event->wd, event->cookie);
 
             if(0 == event->len) { printf(" no name given\n"); }
             else { printf(" name=%s\n", event->name); }
-            */
 
-            /*
             unsigned char hash[HASH_SIZE];
-            hash_file_contents(dir_path, event->name, hash);
+            hash_file_contents(wd2path[event->wd], event->name, hash);
 
             record_t * file_hash_record = hashmap_lookup(file_hashes, event->name);
             if (NULL == file_hash_record) {
@@ -120,22 +142,20 @@ void debug_loop(int fanfd) {
                 printf("AAAAAAAAAAAAAAAAAAAAA: FILE %s UNCHANGED\n", event->name);
             }
             hashmap_insert(file_hashes, event->name, hash);
-
             printf("\n\n\n");
-            */
-            ptr += event->event_len;
-            printf("incrementing ptr by %d\n", event->event_len);
+
+            ptr += sizeof(struct inotify_event) + event->len;
         }
     }
 }
 
 void client_main(conf_client_config_t *client_conf) {
 
-    //hashmap_t *file_hashes = hashmap_create(2);
+    hashmap_t *file_hashes = hashmap_create(2);
 
-    int fanfd = fanotify_init(FAN_CLASS_NOTIF | FAN_REPORT_FID, 0);
-    if (-1 == fanfd) {
-        perror("fanotify_init() failed");
+    int infd = inotify_init();
+    if (-1 == infd) {
+        perror("inotify_init() failed");
         exit(EXIT_FAILURE);
     }
 
@@ -151,9 +171,9 @@ void client_main(conf_client_config_t *client_conf) {
         printf("opened dir \"%s\" successfully\n", buf);
     }
 
-    watch_dirs_recursively(dirfd, fanfd);
+    watch_dirs_recursively(dirfd, infd);
 
-    debug_loop(fanfd);
+    debug_loop(infd, file_hashes);
 
     //dirwatcher_init(client_conf->dirs[0]);
 

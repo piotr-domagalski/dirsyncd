@@ -3,12 +3,12 @@ BINDIR=tgt
 SRCDIR=src
 INCLUDEDIR=include
 
-SOURCES=dirsyncd.c config_schema.c config.c networking.c server.c client.c
+SOURCES=dirsyncd.c config_schema.c config.c networking.c server.c client.c hashmap.c
 SRCFILES=$(patsubst %, ${SRCDIR}/%.c, $(SOURCES))
 OBJFILES=$(patsubst %.c, ${BUILDDIR}/%.o, $(SOURCES))
 
 CC = gcc
-override CFLAGS += -Wall -I ${INCLUDEDIR} -lcyaml
+override CFLAGS += -Wall -I ${INCLUDEDIR} -lcyaml -lcrypto
 
 ${BINDIR}/dirsyncd: ${BINDIR} $(OBJFILES)
 	${CC} ${CFLAGS} -o $@ $(filter-out $<,$^)

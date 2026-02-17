@@ -1,0 +1,143 @@
+#include "hashmap.h"
+#include <stdio.h>
+#include <openssl/sha.h>
+#include <string.h>
+#include <stdlib.h>
+
+record_t *_hashmap_lookup_backend(record_t *records, unsigned int size_exp, const char *key);
+record_t *_hashmap_lookup_backend_hash(record_t *records, unsigned int size_exp, const unsigned char key[HASH_SIZE]);
+
+hashmap_t *hashmap_create(size_t size_exp) {
+    size_t size = 1 << size_exp;
+    size_t records_size = size * sizeof(record_t);
+    record_t *records = malloc(records_size);
+    memset(records, 0, records_size);
+    hashmap_t *map = malloc(sizeof(hashmap_t));
+    map->count = 0;
+    map->size_exp = size_exp;
+    map->records=records;
+    return map;
+}
+
+void hashmap_free(hashmap_t *map) {
+    free(map->records);
+    free(map);
+}
+
+void hashmap_resize(hashmap_t *map, size_t new_size_exp) {
+    //gotta recalculate the placements
+    size_t new_size = 1 << new_size_exp;
+    size_t new_records_size = new_size * sizeof(record_t);
+    record_t *new_records = malloc(new_records_size);
+    for (record_t *record = map->records;
+         record-map->records < 1 << map->size_exp;
+         ++record) {
+        record_t *new_record = _hashmap_lookup_backend_hash(new_records, new_size_exp, record->key_hash);
+        memcpy(new_record->key_hash, record->key_hash, HASH_SIZE);
+        memcpy(new_record->value_hash, record->value_hash, HASH_SIZE);
+    }
+    free(map->records);
+    map->records = new_records;
+    map->size_exp = new_size_exp;
+}
+
+record_t *hashmap_insert(hashmap_t *map, const char *key, const char value_hash[HASH_SIZE]) {
+    record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
+    if(record == NULL) {
+        hashmap_resize(map, map->size_exp+1);
+        record = _hashmap_lookup_backend(map->records, map->size_exp, key);
+        if (record == NULL) {
+            fprintf(stderr, "Error: failed to allocate more space for a hashmap (this should never happen)\n");
+            exit(1);
+        }
+    }
+    unsigned char key_hash[HASH_SIZE];
+    SHA256(key, strlen(key), key_hash);
+    memcpy(record->key_hash, key_hash, HASH_SIZE);
+    memcpy(record->value_hash, value_hash, HASH_SIZE);
+    ++map->count;
+    return record;
+}
+
+record_t *hashmap_lookup(hashmap_t *map, const char *key) {
+    record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
+    if (record == NULL) { return NULL; }
+    else { return record_is_empty(record) ? NULL : record; }
+}
+
+int hashmap_delete(hashmap_t *map, const char *key) {
+    record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
+    if(record != NULL) { 
+        memset(record, 0, sizeof(record_t));
+        --map->count;
+        return 1;
+    }
+    return 0;
+}
+
+record_t *_hashmap_lookup_backend(record_t *records, unsigned int size_exp, const char *key) {
+    unsigned char key_hash[HASH_SIZE];
+    SHA256(key, strlen(key), key_hash);
+    return _hashmap_lookup_backend_hash(records, size_exp, key_hash);
+}
+
+record_t *_hashmap_lookup_backend_hash(record_t *records, unsigned int size_exp, const unsigned char key_hash[HASH_SIZE]) {
+    // copy lower bytes of key_hash to position
+    size_t position = 0;
+    for (int i = 0; i*8 < size_exp && i < sizeof(size_t); i++) {
+        position += (size_t)(key_hash[HASH_SIZE-1-i]) << (8*i);
+    }
+    // discarding the ones that won't affect the final position
+    position &= ((1 << (size_exp)) - 1);
+
+    record_t *record = records + position;
+    record_t *last = record - records == 0 ?
+                     records+(1<<size_exp)-1 : record - 1;
+    while(!record_is_empty(record) && 
+          0 != memcmp(record->key_hash, key_hash, HASH_SIZE)) {
+        record = record - records < (1<<size_exp) - 1 ?
+                 record+1 : records;
+        if(record == last) {
+            if (!record_is_empty(record)) { return NULL; }
+            else { break; }
+        }
+    }
+
+    return record;
+}
+
+int record_is_empty(record_t *record){
+    for(int i = 0; i < HASH_SIZE; ++i) {
+        if (0 != record->key_hash[i] ||
+            0 != record->value_hash[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void hash_dbg_print(unsigned char hash[HASH_SIZE]) {
+    for(int i = 0; i < HASH_SIZE; ++i) {
+        printf("%hhx", hash[i]);
+    }
+}
+
+void record_dbg_print(record_t *record) {
+    printf("{");
+    hash_dbg_print(record->key_hash);
+    printf(": ");
+    hash_dbg_print(record->key_hash);
+    printf("}");
+}
+
+void hashmap_dbg_print(hashmap_t *map) {
+    printf("Hashmap { count=%ld size_exp=%d size=%d }:\n", map->count, map->size_exp, 1 << map->size_exp);
+    for (int i = 0; i < (1 << map->size_exp); ++i) {
+        if(record_is_empty(&map->records[i])) {
+            printf("EMPTY\n");
+        } else {
+            record_dbg_print(&map->records[i]);
+            printf("\n");
+        }
+    }
+}
