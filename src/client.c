@@ -11,6 +11,7 @@
 #include "consts.h"
 
 #include "hashmap.h"
+#include "dirwatcher.h"
 
 #include <fcntl.h>
 #include <sys/inotify.h>
@@ -20,80 +21,13 @@
 #include <time.h>
 #include <openssl/sha.h>
 
-void hash_file_contents(const char *dir, const char *path, unsigned char hash_dest[HASH_SIZE]) {
-    //TODO: switch to EVP_Digest* Functions
-    char full_path[PATH_MAX];
-    sprintf(full_path, "%s/%s", dir, path);
-    printf("path: %s\n", full_path);
 
-    int fd = open(full_path, O_RDONLY);
-    char contents[FILE_READ_BUFSIZE];
-    ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE-1);
-    contents[buflen] = '\0';
-    printf("contents:\n%s\n", contents);
-
-    SHA256(contents, buflen, hash_dest);
-    printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
-}
-
-char *wd2path[_POSIX_OPEN_MAX];
-
-void watch_dirs_recursively(int dirfd, int infd) {
-    DIR *dir = fdopendir(dirfd);
-    if(NULL == dir) {
-        perror("fdopendir() failed");
-        exit(EXIT_FAILURE);
-    } else {
-        printf("fdopendir(%d) success\n", dirfd);
-    }
-
-    errno = 0;
-    struct dirent *dir_ent;
-    while(NULL != (dir_ent = readdir(dir))) {
-        if (0 == strcmp(dir_ent->d_name, "..")) { continue; }
-        if (0 == strcmp(dir_ent->d_name, ".")) { continue; }
-        if (DT_DIR == dir_ent->d_type) {
-            //recurse
-            int childfd = openat(dirfd, dir_ent->d_name, O_DIRECTORY);
-            if(-1 == childfd) {
-                perror("openat() failed");
-                exit(EXIT_FAILURE);
-            } else {
-                printf("openat(%d, %s) success\n", dirfd, dir_ent->d_name);
-            }
-            watch_dirs_recursively(childfd, infd);
-            close(childfd);
-        }
-    }
-
-    if(0 != errno) {
-        perror("readdir() failed");
-        exit(EXIT_FAILURE);
-    }
-
-    char fd_path[PATH_MAX];
-    sprintf(fd_path, "/proc/self/fd/%d", dirfd);
-    char *path = malloc(PATH_MAX);
-    readlink(fd_path, path, PATH_MAX);
-    int watch_mask = IN_ATTRIB | IN_CLOSE_WRITE | IN_CREATE |
-                     IN_DELETE | IN_DELETE_SELF | IN_MODIFY |
-                     IN_MOVED_TO | IN_MOVED_FROM;
-    int wd = inotify_add_watch(infd, path, watch_mask);
-    wd2path[wd] = path;
-    if (-1 == wd) {
-        perror("inotify_add_watch() failed");
-        exit(EXIT_FAILURE);
-    } else {
-        printf("inotify_add_watch() successful on \"%s\"\n", path);
-    }
-}
-
-void debug_loop(int infd, hashmap_t *file_hashes) {
+void debug_loop(dirwatcher_t *dw) {
     char buf[INOTIFY_BUFSIZE]
         __attribute__ ((aligned(__alignof__(struct inotify_event))));
 
     while(1) {
-        int buflen = read(infd, buf, INOTIFY_BUFSIZE);
+        int buflen = read(dw->infd, buf, INOTIFY_BUFSIZE);
         if (-1 == buflen) {
             perror("read() failed");
             exit(EXIT_FAILURE);
@@ -125,9 +59,9 @@ void debug_loop(int infd, hashmap_t *file_hashes) {
             else { printf(" name=%s\n", event->name); }
 
             unsigned char hash[HASH_SIZE];
-            hash_file_contents(wd2path[event->wd], event->name, hash);
+            hash_file_contents(dw->wd2path[event->wd], event->name, hash);
 
-            record_t * file_hash_record = hashmap_lookup(file_hashes, event->name);
+            record_t * file_hash_record = hashmap_lookup(dw->file_hashes, event->name);
             if (NULL == file_hash_record) {
                 printf("AAAAAAAAAAAAAAAAAAAAA: CREATED FILE %s WITH HASH ", event->name);
                 hash_dbg_print(hash);
@@ -141,7 +75,7 @@ void debug_loop(int infd, hashmap_t *file_hashes) {
             } else {
                 printf("AAAAAAAAAAAAAAAAAAAAA: FILE %s UNCHANGED\n", event->name);
             }
-            hashmap_insert(file_hashes, event->name, hash);
+            hashmap_insert(dw->file_hashes, event->name, hash);
             printf("\n\n\n");
 
             ptr += sizeof(struct inotify_event) + event->len;
@@ -151,33 +85,10 @@ void debug_loop(int infd, hashmap_t *file_hashes) {
 
 void client_main(conf_client_config_t *client_conf) {
 
-    hashmap_t *file_hashes = hashmap_create(2);
-
-    int infd = inotify_init();
-    if (-1 == infd) {
-        perror("inotify_init() failed");
-        exit(EXIT_FAILURE);
-    }
-
-    conf_watched_dir_t *dir_conf = &(client_conf->dirs[0]);
-
-    int dirfd = open(dir_conf->path, O_DIRECTORY | O_RDONLY);
-    if (-1 == dirfd) {
-        perror("open() failed");
-        exit(EXIT_FAILURE);
-    } else {
-        char buf[PATH_MAX+1];
-        realpath(dir_conf->path, buf);
-        printf("opened dir \"%s\" successfully\n", buf);
-    }
-
-    watch_dirs_recursively(dirfd, infd);
-
-    debug_loop(infd, file_hashes);
-
-    //dirwatcher_init(client_conf->dirs[0]);
-
+    dirwatcher_t *dw = dirwatcher_create(&(client_conf->dirs[0]));
+    debug_loop(dw);
     return;
+
     in_port_t port = parse_port(client_conf->server.port);
     struct in_addr server_addr = parse_addr(client_conf->server.address);
 
