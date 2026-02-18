@@ -67,7 +67,7 @@ record_t *hashmap_lookup(hashmap_t *map, const char *key) {
 
 int hashmap_delete(hashmap_t *map, const char *key) {
     record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
-    if(record != NULL) { 
+    if(record != NULL) {
         memset(record, 0, sizeof(record_t));
         --map->count;
         return 1;
@@ -126,7 +126,7 @@ void record_dbg_print(record_t *record) {
     printf("{");
     hash_dbg_print(record->key_hash);
     printf(": ");
-    hash_dbg_print(record->key_hash);
+    hash_dbg_print(record->value_hash);
     printf("}");
 }
 

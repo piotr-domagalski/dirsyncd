@@ -8,7 +8,7 @@ SRCFILES=$(patsubst %, ${SRCDIR}/%.c, $(SOURCES))
 OBJFILES=$(patsubst %.c, ${BUILDDIR}/%.o, $(SOURCES))
 
 CC = gcc
-override CFLAGS += -Wall -I ${INCLUDEDIR} -lcyaml -lcrypto
+override CFLAGS += -Wall -g -I ${INCLUDEDIR} -lcyaml -lcrypto
 
 ${BINDIR}/dirsyncd: ${BINDIR} $(OBJFILES)
 	${CC} ${CFLAGS} -o $@ $(filter-out $<,$^)

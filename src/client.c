@@ -26,7 +26,18 @@ void client_main(conf_client_config_t *client_conf) {
     dirwatcher_t *dw = dirwatcher_create(&(client_conf->dirs[0]));
 
     while (1) {
-        dirwatcher_next_event(dw);
+        dirwatcher_event_t *dw_event = dirwatcher_next_event(dw);
+
+        time_t now = time(NULL);
+        struct tm time;
+        gmtime_r(&now, &time);
+        char time_buf[64];
+        strftime(time_buf, sizeof(time_buf), "%H:%M:%S", &time);
+        printf("%s ", time_buf);
+
+        dirwatcher_event_dbg_print(dw_event); printf("\n");
+
+        dirwatcher_event_free(dw_event);
     };
 
     return;

@@ -19,15 +19,34 @@ typedef struct {
     char *wd2path[_POSIX_OPEN_MAX];
 } dirwatcher_t;
 
+typedef enum {
+    DWET_NONE,
+    DWET_CHANGED,
+    DWET_DELETED,
+    DWET_CREATED,
+    DWET_ATTRIB,
+    DWET_MOVED
+} dirwatcher_event_type_t;
+
 typedef struct {
-    int temp;
-} dirwatcher_change_t;
+    dirwatcher_event_type_t type;
+    char *dirname;
+    char *file_realpath;
+    /*
+    mode_t mode; //for attrib change only
+    char *new_dirname; //for moves only
+    char *new_realpath;
+    */
+} dirwatcher_event_t;
 
 dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf);
 void dirwatcher_free(dirwatcher_t *dirwatcher);
 
-dirwatcher_change_t *dirwatcher_next_event(dirwatcher_t *dw);
+dirwatcher_event_t *dirwatcher_next_event(dirwatcher_t *dw);
 
 void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf);
+
+void dirwatcher_event_free(dirwatcher_event_t *event);
+void dirwatcher_event_dbg_print(dirwatcher_event_t *event);
 
 #endif //__DIRWATCHER_H__

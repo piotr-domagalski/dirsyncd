@@ -17,8 +17,9 @@ void _hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE
 void _sprint_filepath(const char *dir, const char *name, char *filepath);
 
 void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd);
-
 void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event);
+
+void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
 
 dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf) {
     dirwatcher_t *new_dw = malloc(sizeof(dirwatcher_t));
@@ -62,7 +63,19 @@ void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf) {
     close(dirfd);
 }
 
-dirwatcher_change_t *dirwatcher_next_event(dirwatcher_t *dw) {
+dirwatcher_event_t *dirwatcher_next_event(dirwatcher_t *dw) {
+    dirwatcher_event_t *dw_event = malloc(sizeof(dirwatcher_event_t));
+    memset(dw_event, 0, sizeof(dirwatcher_event_t));
+    dw_event->type = DWET_NONE;
+
+    while(DWET_NONE == dw_event->type) {
+        _dirwatcher_next_event(dw, dw_event);
+    }
+
+    return dw_event;
+}
+
+void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     if (NULL == dw->event_ptr ||
         0 == dw->event_buf_size ||
         dw->event_buf_size == dw->event_ptr - dw->event_buf) {
@@ -77,14 +90,11 @@ dirwatcher_change_t *dirwatcher_next_event(dirwatcher_t *dw) {
     }
 
     const struct inotify_event *event = (const struct inotify_event *)dw->event_ptr;
+    dw->event_ptr += sizeof(struct inotify_event) + event->len;
 
-    _dirwatcher_dbg_print_inotify_event(event);
+    //_dirwatcher_dbg_print_inotify_event(event);
 
-    char filepath[PATH_MAX];
-    _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
-    unsigned char hash[HASH_SIZE];
-    _hash_file_contents(filepath, hash);
-
+    /*
     record_t * file_hash_record = hashmap_lookup(dw->file_hashes, filepath);
     if (NULL == file_hash_record) {
         printf("AAAAAAAAAAAAAAAAAAAAA: CREATED FILE %s WITH HASH ", filepath);
@@ -99,12 +109,51 @@ dirwatcher_change_t *dirwatcher_next_event(dirwatcher_t *dw) {
     } else {
         printf("AAAAAAAAAAAAAAAAAAAAA: FILE %s UNCHANGED\n", filepath);
     }
-    hashmap_insert(dw->file_hashes, filepath, hash);
     printf("\n");
+    */
 
-    dw->event_ptr += sizeof(struct inotify_event) + event->len;
+    if (event->mask & IN_ATTRIB) {
+        //TODO: check for changes
+        //dw_event->type = DWET_ATTRIB;
+    }
+    else if (event->mask & IN_CLOSE_WRITE || event->mask & IN_MODIFY ||
+             event->mask & IN_CREATE || event->mask & IN_MOVED_TO) {
+        char filepath[PATH_MAX];
+        _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
+        unsigned char hash[HASH_SIZE];
+        _hash_file_contents(filepath, hash);
 
-    return NULL;
+        record_t * file_hash_record = hashmap_lookup(dw->file_hashes, filepath);
+        //printf("possible change of file %s:\n", filepath);
+        if (NULL == file_hash_record) {
+            //printf("no record - created\n");
+            dw_event->type = DWET_CREATED;
+        } else if (0 != memcmp(hash, file_hash_record->value_hash, HASH_SIZE)) {
+            //printf("record: "); record_dbg_print(file_hash_record); printf("\n");
+            dw_event->type = DWET_CHANGED;
+        } else {
+            //printf("record: "); record_dbg_print(file_hash_record); printf("\n");
+            //printf("no change\n");
+            dw_event->type = DWET_NONE;
+        }
+
+        hashmap_insert(dw->file_hashes, filepath, hash);
+    } else if (event->mask & IN_DELETE || event->mask & IN_MOVED_FROM) {
+        dw_event->type = DWET_DELETED;
+        char filepath[PATH_MAX];
+        _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
+        hashmap_delete(dw->file_hashes, filepath);
+    } else if (event->mask & IN_DELETE_SELF) { printf("IN_DELETE_SELF: "); }
+    //TODO: fix move handling (currently handled as separate create and delete events)
+    //else if (event->mask & IN_MOVED_FROM) {  printf("IN_MOVED_FROM:  "); }
+    //else if (event->mask & IN_MOVED_TO) {    printf("IN_MOVED_TO:    "); }
+
+    if(DWET_NONE != dw_event->type) {
+        char *filepath = malloc(PATH_MAX);
+        _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
+        dw_event->dirname = "todo"; //dw->wd2dirname[event->wd];
+        dw_event->file_realpath = filepath;
+    }
 }
 
 void _sprint_filepath(const char *dir, const char *name, char *filepath) {
@@ -113,16 +162,16 @@ void _sprint_filepath(const char *dir, const char *name, char *filepath) {
 
 void _hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]) {
     //TODO: switch to EVP_Digest* Functions
-    printf("path: %s\n", filepath);
+    //printf("path: %s\n", filepath);
 
     int fd = open(filepath, O_RDONLY);
     char contents[FILE_READ_BUFSIZE];
     ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE-1);
     contents[buflen] = '\0';
-    printf("contents:\n%s\n", contents);
+    //printf("contents:\n%s\n", contents);
 
     SHA256((const unsigned char *)contents, buflen, hash_dest);
-    printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
+    //printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
 }
 
 void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd) {
@@ -159,7 +208,8 @@ void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd) {
             _sprint_filepath(dirpath, dir_ent->d_name, filepath);
             unsigned char hash[HASH_SIZE];
             _hash_file_contents(filepath, hash);
-            hashmap_insert(dw->file_hashes, dir_ent->d_name, hash);
+            hashmap_insert(dw->file_hashes, filepath, hash);
+            printf("added hashmap record for %s\n", filepath);
         }
     }
 
@@ -203,4 +253,23 @@ void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event) {
 
     if(0 == event->len) { printf(" no name given\n"); }
     else { printf(" name=%s\n", event->name); }
+}
+
+void dirwatcher_event_free(dirwatcher_event_t *event) {
+    free(event->file_realpath);
+    free(event);
+}
+
+void dirwatcher_event_dbg_print(dirwatcher_event_t *event) {
+    if(DWET_NONE == event->type) {
+        printf("dirwatcher_event_t { no event }");
+    } else {
+        char *enumstr;
+        if (DWET_CHANGED == event->type) { enumstr = "changed"; }
+        if (DWET_DELETED == event->type) { enumstr = "deleted"; }
+        if (DWET_CREATED == event->type) { enumstr = "created"; }
+        if (DWET_ATTRIB == event->type) { enumstr = "attributes changed"; }
+        if (DWET_MOVED == event->type) { enumstr = "moved"; }
+        printf("dirwatcher_event_t { file %s: %s }", enumstr, event->file_realpath);
+    }
 }
