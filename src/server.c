@@ -5,10 +5,47 @@
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #include "server.h"
 #include "networking.h"
 #include "consts.h"
+#include "dirwatcher.h"
+
+void *receive_print_loop(void *arg) {
+    char client_message[BUFSIZE];
+    int sock = *((int *)arg);
+    int recv_return;
+    while(1) {
+        recv_return=recv(sock, client_message, BUFSIZE, 0);
+        if(0 < recv_return) {
+            dirwatcher_event_t *dw_event = dirwatcher_event_init();
+            dw_event->dirname = malloc(PATH_MAX);
+            deserialise_dirwatcher_event(dw_event, client_message, "/path/to/dir/on/server");
+
+            time_t now = time(NULL);
+            struct tm time;
+            gmtime_r(&now, &time);
+            char time_buf[64];
+            strftime(time_buf, sizeof(time_buf), "%H:%M:%S", &time);
+
+            printf("%s ", time_buf);
+            dirwatcher_event_dbg_print(dw_event);
+            printf("\n");
+
+            free(dw_event->dirname);
+            dirwatcher_event_free(dw_event);
+        } else if (0 == recv_return) {
+            fprintf(stdout, "Client disconnected\n");
+            break;
+        } else {
+            perror("recv() failed");
+            break;
+        }
+    }
+    close(sock);
+    pthread_exit(NULL);
+}
 
 void server_main(conf_server_config_t *server_conf) {
     in_port_t port = parse_port(server_conf->server.port);
@@ -42,21 +79,26 @@ void server_main(conf_server_config_t *server_conf) {
     char buf[BUFSIZE];
     memset(buf, 0, BUFSIZE);
 
-    for(;;) {
-        int conn_sock = accept(sock, NULL, NULL);
-        if (-1 == conn_sock) {
-            perror("accept() failed");
-            goto cleanup;
-        }
-        ssize_t msglen = recv(conn_sock, buf, BUFSIZE-1, 0);
-        buf[msglen]='\0';
-        if(0 < msglen) {
-            printf("Received: %s\n", buf);
-        } else if (0 > msglen) {
-            perror("recv() failed");
-        }
-        close(conn_sock);
+    int conn_sock = accept(sock, NULL, NULL);
+    if (-1 == conn_sock) {
+        perror("accept() failed");
+        goto cleanup;
     }
+    ssize_t msglen = recv(conn_sock, buf, BUFSIZE-1, 0);
+    buf[msglen]='\0';
+    if(0 < msglen) {
+        printf("Received: %s\n", buf);
+    } else if (0 > msglen) {
+        perror("recv() failed");
+    }
+
+    pthread_t receive_print_loop_handle;
+    if (0 != pthread_create(&receive_print_loop_handle, NULL, receive_print_loop, &conn_sock)) {
+        perror("pthread_create() failed");
+        exit(1);
+    }
+
+    pthread_join(receive_print_loop_handle, NULL);
 
 cleanup:
     close(sock);

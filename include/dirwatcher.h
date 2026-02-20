@@ -17,6 +17,7 @@ typedef struct {
     char *event_ptr;
     ssize_t event_buf_size;
     char *wd2path[_POSIX_OPEN_MAX];
+    char *wd2dirname[_POSIX_OPEN_MAX];
 } dirwatcher_t;
 
 typedef enum {
@@ -24,7 +25,7 @@ typedef enum {
     DWET_CHANGED,
     DWET_DELETED,
     DWET_CREATED,
-    DWET_ATTRIB,
+    DWET_ATTRIBS,
     DWET_MOVED
 } dirwatcher_event_type_t;
 
@@ -46,7 +47,11 @@ dirwatcher_event_t *dirwatcher_next_event(dirwatcher_t *dw);
 
 void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf);
 
+dirwatcher_event_t *dirwatcher_event_init();
 void dirwatcher_event_free(dirwatcher_event_t *event);
 void dirwatcher_event_dbg_print(dirwatcher_event_t *event);
+
+char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, char *dirpath);
+char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, char *dirpath);
 
 #endif //__DIRWATCHER_H__
