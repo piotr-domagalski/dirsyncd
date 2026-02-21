@@ -66,10 +66,10 @@ void client_main(conf_client_config_t *client_conf) {
 
     char readbuf[FILE_READ_BUFSIZE];
     char writebuf[BUFSIZE];
-    dirwatcher_event_t *dw_event = dirwatcher_event_init();
+    dirwatcher_event_t dw_event;
     while (1) {
-        dirwatcher_next_event(dw, dw_event);
-        message_t *msg = change_message_create(dw_event);
+        dirwatcher_next_event(dw, &dw_event);
+        message_t *msg = change_message_create(&dw_event);
 
         time_t now = time(NULL);
         struct tm time;
@@ -90,13 +90,12 @@ void client_main(conf_client_config_t *client_conf) {
         deserialise_message(msg2, writebuf, client_conf->dirs, client_conf->dirs_count);
         printf("Deserialised: "); message_dbg_print(msg); printf("\n");
 
-        free(msg2->message_union.change.event);
-        free(msg2);
+        message_free(msg2);
 
         free(msg);
 
-        if(DWET_CREATED == dw_event->type || DWET_CHANGED == dw_event->type) {
-            int fd = open(dw_event->file_realpath, O_RDONLY);
+        if(DWET_CREATED == dw_event.type || DWET_CHANGED == dw_event.type) {
+            int fd = open(dw_event.file_realpath, O_RDONLY);
             ssize_t bytes = read(fd, readbuf, FILE_READ_BUFSIZE);
             message_t *msg3 = data_message_create(69420, readbuf, bytes);
             bufend = serialise_message(msg3, writebuf, client_conf->dirs, client_conf->dirs_count);

@@ -9,4 +9,6 @@
 
 #define HASHMAP_SIZE_EXP_DEFAULT 6 //64 slots by default
 
+#define CLIENT_NAME_MAX 256
+
 #endif // __CONSTS_H__

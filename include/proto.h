@@ -46,7 +46,7 @@ typedef struct {
 } error_message_t;
 
 typedef struct {
-    unsigned int id ;
+    unsigned int id;
 } fin_message_t;
 
 typedef union {

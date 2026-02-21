@@ -47,11 +47,14 @@ void dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
 
 void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf);
 
-dirwatcher_event_t *dirwatcher_event_init();
-void dirwatcher_event_free(dirwatcher_event_t *event);
+dirwatcher_event_t *dirwatcher_event_create(dirwatcher_event_type_t type, char *dirname, char *file_realpath);
 void dirwatcher_event_dbg_print(dirwatcher_event_t *event);
 
 char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
+//copies the data from buf into message, allocating when necessary - always use message_free(), not free()
+//message must be uninitialised to avoid leaks
 char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
+
+void dirwatcher_event_free(dirwatcher_event_t *event);
 
 #endif //__DIRWATCHER_H__

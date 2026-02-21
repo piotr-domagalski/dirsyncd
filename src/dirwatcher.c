@@ -151,7 +151,7 @@ void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     if(DWET_NONE != dw_event->type) {
         char *filepath = malloc(PATH_MAX);
         _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
-        strcpy(dw_event->dirname, dw->wd2dirname[event->wd]);
+        dw_event->dirname = dw->wd2dirname[event->wd];
         dw_event->file_realpath = filepath;
     }
 }
@@ -256,17 +256,12 @@ void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event) {
     else { printf(" name=%s\n", event->name); }
 }
 
-dirwatcher_event_t *dirwatcher_event_init() {
+dirwatcher_event_t *dirwatcher_event_create(dirwatcher_event_type_t type, char *dirname, char *file_realpath) {
     dirwatcher_event_t *dw_event = malloc(sizeof(dirwatcher_event_t));
-    dw_event->dirname = malloc(PATH_MAX);
-    dw_event->file_realpath = malloc(PATH_MAX);
+    dw_event->type = type;
+    dw_event->dirname = dirname;
+    dw_event->file_realpath = file_realpath;
     return dw_event;
-}
-
-void dirwatcher_event_free(dirwatcher_event_t *event) {
-    free(event->dirname);
-    free(event->file_realpath);
-    free(event);
 }
 
 void dirwatcher_event_dbg_print(dirwatcher_event_t *event) {
@@ -293,6 +288,8 @@ char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watc
 }
 
 char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
+    event->dirname = malloc(PATH_MAX);
+    event->file_realpath = malloc(PATH_MAX);
     buf = deserialise_u8((int *) &event->type, buf);
     buf = deserialise_string(event->dirname, buf);
     char dirpath[PATH_MAX];
@@ -301,4 +298,10 @@ char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_wa
     *dirend = '/'; ++dirend;
     buf = deserialise_string(dirend, buf);
     return buf;
+}
+
+void dirwatcher_event_free(dirwatcher_event_t *event) {
+    free(event->dirname);
+    free(event->file_realpath);
+    free(event);
 }

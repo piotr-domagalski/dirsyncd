@@ -183,14 +183,37 @@ message_t *error_message_create(error_code_t code) {
     return msg;
 }
 
+void _hello_message_free(hello_message_t *msg);
+void _ack_message_free(ack_message_t *msg);
+void _change_message_free(change_message_t *msg);
+void _req_message_free(req_message_t *msg);
+void _data_message_free(data_message_t *msg);
+void _error_message_free(error_message_t *msg);
+void _fin_message_free(fin_message_t *msg);
+
 void message_free(message_t *msg) {
     switch(msg->type) {
+        case MT_HELLO:
+            _hello_message_free(&msg->message_union.hello);
+             break;
+        case MT_ACK:
+            _ack_message_free(&msg->message_union.ack);
+             break;
         case MT_CHANGE:
-            free(msg->message_union.change.event);
-            break;
+            _change_message_free(&msg->message_union.change);
+             break;
+        case MT_REQ:
+            _req_message_free(&msg->message_union.req);
+             break;
         case MT_DATA:
-            free(msg->message_union.data.data);
-            break;
+            _data_message_free(&msg->message_union.data);
+             break;
+        case MT_ERROR:
+            _error_message_free(&msg->message_union.error);
+             break;
+        case MT_FIN:
+            _fin_message_free(&msg->message_union.fin);
+             break;
         default:
             fprintf(stderr, "Error: attempted to free unimplemented message type (%u)\n", msg->type);
             exit(EXIT_FAILURE);
@@ -204,6 +227,7 @@ char *_serialise_hello_message(hello_message_t *message, char *buf) {
     return serialise_string(message->client_name, buf);
 }
 char *_deserialise_hello_message(hello_message_t *message, char *buf) {
+    message->client_name = malloc(CLIENT_NAME_MAX);
     return deserialise_string(message->client_name, buf);
 }
 
@@ -211,7 +235,7 @@ char *_serialise_change_message(change_message_t *message, char *buf, conf_watch
     return serialise_dirwatcher_event(message->event, buf, dirs, dirs_len);
 }
 char *_deserialise_change_message(change_message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
-    message->event = dirwatcher_event_init();
+    message->event = malloc(sizeof(dirwatcher_event_t));
     return deserialise_dirwatcher_event(message->event, buf, dirs, dirs_len);
 }
 
@@ -250,6 +274,8 @@ char *_serialise_req_message(req_message_t *message, char *buf) {
     return buf;
 }
 char *_deserialise_req_message(req_message_t *message, char *buf) {
+    message->dirname = malloc(PATH_MAX);
+    message->relpath = malloc(PATH_MAX);
     buf = deserialise_uint(&message->id, buf);
     buf = deserialise_string(message->dirname, buf);
     buf = deserialise_string(message->relpath, buf);
@@ -292,4 +318,34 @@ void _hello_message_dbg_print(hello_message_t *msg) {
 
 void _fin_message_dbg_print(fin_message_t *msg) {
     printf("fin_msg_t { id=%u }", msg->id);
+}
+
+//message_free helpers
+void _hello_message_free(hello_message_t *msg){
+    free(msg->client_name);
+}
+
+void _ack_message_free(ack_message_t *msg) {
+    return;
+}
+
+void _change_message_free(change_message_t *msg) {
+    dirwatcher_event_free(msg->event);
+}
+
+void _req_message_free(req_message_t *msg) {
+    free(msg->dirname);
+    free(msg->relpath);
+}
+
+void _data_message_free(data_message_t *msg) {
+    free(msg->data);
+}
+
+void _error_message_free(error_message_t *msg) {
+    return;
+}
+
+void _fin_message_free(fin_message_t *msg) {
+    return;
 }
