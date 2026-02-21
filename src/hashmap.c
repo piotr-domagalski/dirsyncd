@@ -7,6 +7,9 @@
 record_t *_hashmap_lookup_backend(record_t *records, unsigned int size_exp, const char *key);
 record_t *_hashmap_lookup_backend_hash(record_t *records, unsigned int size_exp, const unsigned char key[HASH_SIZE]);
 
+record_t *_hashmap_next(record_t *records, unsigned int size_exp, record_t *record);
+record_t *_hashmap_prev(record_t *records, unsigned int size_exp, record_t *record);
+
 hashmap_t *hashmap_create(size_t size_exp) {
     size_t size = 1 << size_exp;
     size_t records_size = size * sizeof(record_t);
@@ -70,9 +73,21 @@ record_t *hashmap_lookup(hashmap_t *map, const char *key) {
 
 int hashmap_delete(hashmap_t *map, const char *key) {
     record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
-    if(record != NULL) {
+    if(record != NULL && !record_is_empty(record)) {
         memset(record, 0, sizeof(record_t));
         --map->count;
+        record = _hashmap_next(map->records, map->size_exp, record);
+        for(; !record_is_empty(record); record = _hashmap_next(map->records, map->size_exp, record)) {
+            record_t *newpos = _hashmap_lookup_backend_hash(map->records, map->size_exp, record->key_hash);
+            if(newpos != record) {
+                if(record_is_empty(newpos)) {
+                    memcpy(newpos, record, sizeof(record_t));
+                } else {
+                    fprintf(stderr, "Error: hashmap_delete() attempted to override another record while recalculating positions");
+                    exit(EXIT_FAILURE);
+                }
+            }
+        }
         return 1;
     }
     return 0;
@@ -94,12 +109,10 @@ record_t *_hashmap_lookup_backend_hash(record_t *records, unsigned int size_exp,
     position &= ((1 << (size_exp)) - 1);
 
     record_t *record = records + position;
-    record_t *last = record - records == 0 ?
-                     records+(1<<size_exp)-1 : record - 1;
+    record_t *last = _hashmap_prev(records, size_exp, record);
     while(!record_is_empty(record) && 
           0 != memcmp(record->key_hash, key_hash, HASH_SIZE)) {
-        record = record - records < (1<<size_exp) - 1 ?
-                 record+1 : records;
+        record = _hashmap_next(records, size_exp, record);
         if(record == last) {
             if (!record_is_empty(record)) { return NULL; }
             else { break; }
@@ -107,6 +120,13 @@ record_t *_hashmap_lookup_backend_hash(record_t *records, unsigned int size_exp,
     }
 
     return record;
+}
+
+record_t *_hashmap_next(record_t *records, unsigned int size_exp, record_t *record) {
+    return record - records < (1 << size_exp) - 1 ? record + 1 : records;
+}
+record_t *_hashmap_prev(record_t *records, unsigned int size_exp, record_t *record) {
+    return record - records == 0 ? records+(1 << size_exp) - 1 : record - 1;
 }
 
 int record_is_empty(record_t *record){
