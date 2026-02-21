@@ -42,6 +42,9 @@ void hashmap_resize(hashmap_t *map, size_t new_size_exp) {
 }
 
 record_t *hashmap_insert(hashmap_t *map, const char *key, const unsigned char value_hash[HASH_SIZE]) {
+    //if(map->count > (1 << (map->size_exp-3))) {
+    //    hashmap_resize(map, map->size_exp+1);
+    //}
     record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
     if(record == NULL) {
         hashmap_resize(map, map->size_exp+1);

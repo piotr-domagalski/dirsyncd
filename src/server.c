@@ -33,8 +33,9 @@ void *receive_print_loop(void *arg) {
             message_dbg_print(msg);
             printf("\n");
 
-            free(msg->message_union.change.event);
-            free(msg);
+            printf("msg_len=%d recv_return=%d\n", msg->length, recv_return);
+
+            message_free(msg);
         } else if (0 == recv_return) {
             fprintf(stdout, "Client disconnected\n");
             break;

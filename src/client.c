@@ -64,6 +64,7 @@ void client_main(conf_client_config_t *client_conf) {
     char dirpath[PATH_MAX];
     realpath(client_conf->dirs[0].path, dirpath);
 
+    char readbuf[FILE_READ_BUFSIZE];
     char writebuf[BUFSIZE];
     dirwatcher_event_t *dw_event = dirwatcher_event_init();
     while (1) {
@@ -89,6 +90,20 @@ void client_main(conf_client_config_t *client_conf) {
         deserialise_message(msg2, writebuf, dirpath);
         printf("Deserialised: "); message_dbg_print(msg); printf("\n");
 
+        free(msg2->message_union.change.event);
+        free(msg2);
+
         free(msg);
+
+        if(DWET_CREATED == dw_event->type || DWET_CHANGED == dw_event->type) {
+            int fd = open(dw_event->file_realpath, O_RDONLY);
+            ssize_t bytes = read(fd, readbuf, FILE_READ_BUFSIZE);
+            message_t *msg3 = data_message_create(69420, readbuf, bytes);
+            bufend = serialise_message(msg3, writebuf, NULL);
+            send(sock, writebuf, bufend-writebuf, 0);
+
+            free(msg3->message_union.data.data);
+            free(msg3);
+        }
     };
 }

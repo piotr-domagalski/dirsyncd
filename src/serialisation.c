@@ -19,6 +19,38 @@ char *deserialise_int(int *i, char *buf) {
     return buf+4;
 }
 
+char *serialise_uint(unsigned int i, char *buf) {
+    buf[0] = i & 0xFF;
+    buf[1] = (i >> 8) & 0xFF;
+    buf[2] = (i >> 16) & 0xFF;
+    buf[3] = (i >> 24) & 0xFF;
+    return buf+4;
+}
+
+char *deserialise_uint(unsigned int *i, char *buf) {
+    *i = 0;
+    for(int j = 0; j < 4; j++) {
+        *i += ((unsigned int)(buf[j]) & 0xFF) << (j*8);
+    }
+    return buf+4;
+}
+
+char *serialise_size_t(size_t i, char *buf) {
+    buf[0] = i & 0xFF;
+    buf[1] = (i >> 8) & 0xFF;
+    buf[2] = (i >> 16) & 0xFF;
+    buf[3] = (i >> 24) & 0xFF;
+    return buf+4;
+}
+
+char *deserialise_size_t(size_t *i, char *buf) {
+    *i = 0;
+    for(int j = 0; j < 4; j++) {
+        *i += ((size_t)(buf[j]) & 0xFF) << (j*8);
+    }
+    return buf+4;
+}
+
 char *serialise_u8(int i, char *buf) {
     buf[0]=i & 0xFF;
     return buf+1;

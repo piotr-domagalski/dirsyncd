@@ -13,7 +13,7 @@ typedef enum {
 } message_type_t;
 
 typedef enum {
-    EC_IDK,
+    EC_IDC,
 } error_code_t;
 
 typedef struct {
@@ -64,6 +64,10 @@ char *deserialise_message(message_t *message, char *buf, char *dirpath);
 void message_dbg_print(message_t *message);
 void message_pretty_print(message_t *message);
 
+
 message_t *change_message_create(dirwatcher_event_t *event);
+message_t *data_message_create(unsigned int id, char *data, size_t data_len);
+
+void message_free(message_t *msg);
 
 #endif //__PROTO_H__
