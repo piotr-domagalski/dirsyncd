@@ -66,16 +66,12 @@ void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf) {
     close(dirfd);
 }
 
-dirwatcher_event_t *dirwatcher_next_event(dirwatcher_t *dw) {
-    dirwatcher_event_t *dw_event = malloc(sizeof(dirwatcher_event_t));
-    memset(dw_event, 0, sizeof(dirwatcher_event_t));
+void dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     dw_event->type = DWET_NONE;
 
     while(DWET_NONE == dw_event->type) {
         _dirwatcher_next_event(dw, dw_event);
     }
-
-    return dw_event;
 }
 
 void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
@@ -154,7 +150,7 @@ void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     if(DWET_NONE != dw_event->type) {
         char *filepath = malloc(PATH_MAX);
         _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
-        dw_event->dirname = dw->wd2dirname[event->wd];
+        strcpy(dw_event->dirname, dw->wd2dirname[event->wd]);
         dw_event->file_realpath = filepath;
     }
 }
@@ -261,11 +257,13 @@ void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event) {
 
 dirwatcher_event_t *dirwatcher_event_init() {
     dirwatcher_event_t *dw_event = malloc(sizeof(dirwatcher_event_t));
+    dw_event->dirname = malloc(PATH_MAX);
     dw_event->file_realpath = malloc(PATH_MAX);
     return dw_event;
 }
 
 void dirwatcher_event_free(dirwatcher_event_t *event) {
+    free(event->dirname);
     free(event->file_realpath);
     free(event);
 }

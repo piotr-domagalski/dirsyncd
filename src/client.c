@@ -12,6 +12,7 @@
 
 #include "hashmap.h"
 #include "dirwatcher.h"
+#include "proto.h"
 
 #include <fcntl.h>
 #include <sys/inotify.h>
@@ -64,8 +65,10 @@ void client_main(conf_client_config_t *client_conf) {
     realpath(client_conf->dirs[0].path, dirpath);
 
     char writebuf[BUFSIZE];
+    dirwatcher_event_t *dw_event = dirwatcher_event_init();
     while (1) {
-        dirwatcher_event_t *dw_event = dirwatcher_next_event(dw);
+        dirwatcher_next_event(dw, dw_event);
+        message_t *msg = change_message_create(dw_event);
 
         time_t now = time(NULL);
         struct tm time;
@@ -74,19 +77,18 @@ void client_main(conf_client_config_t *client_conf) {
         strftime(time_buf, sizeof(time_buf), "%H:%M:%S", &time);
 
         printf("%s ", time_buf);
-        dirwatcher_event_dbg_print(dw_event);
+        message_dbg_print(msg);
         printf("\n");
 
-        char *bufend = serialise_dirwatcher_event(dw_event, writebuf, dirpath);
+        char *bufend = serialise_message(msg, writebuf, dirpath);
         send(sock, writebuf, bufend-writebuf, 0);
 
-        dirwatcher_event_free(dw_event);
+        //dbg_print(writebuf, bufend-writebuf);
 
-        dbg_print(writebuf, bufend-writebuf);
+        message_t *msg2 = malloc(sizeof(message_t));
+        deserialise_message(msg2, writebuf, dirpath);
+        printf("Deserialised: "); message_dbg_print(msg); printf("\n");
 
-        dirwatcher_event_t *dw_event2 = dirwatcher_event_init();
-        dw_event2->dirname = malloc(PATH_MAX);
-        deserialise_dirwatcher_event(dw_event2, writebuf, dirpath);
-        printf("Deserialised: "); dirwatcher_event_dbg_print(dw_event2); printf("\n");
+        free(msg);
     };
 }

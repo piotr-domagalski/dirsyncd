@@ -11,17 +11,17 @@
 #include "networking.h"
 #include "consts.h"
 #include "dirwatcher.h"
+#include "proto.h"
 
 void *receive_print_loop(void *arg) {
-    char client_message[BUFSIZE];
+    char readbuf[BUFSIZE];
     int sock = *((int *)arg);
     int recv_return;
     while(1) {
-        recv_return=recv(sock, client_message, BUFSIZE, 0);
+        recv_return=recv(sock, readbuf, BUFSIZE, 0);
         if(0 < recv_return) {
-            dirwatcher_event_t *dw_event = dirwatcher_event_init();
-            dw_event->dirname = malloc(PATH_MAX);
-            deserialise_dirwatcher_event(dw_event, client_message, "/path/to/dir/on/server");
+            message_t *msg = malloc(sizeof(message_t));
+            deserialise_message(msg, readbuf, "/path/to/dir/on/server");
 
             time_t now = time(NULL);
             struct tm time;
@@ -30,11 +30,11 @@ void *receive_print_loop(void *arg) {
             strftime(time_buf, sizeof(time_buf), "%H:%M:%S", &time);
 
             printf("%s ", time_buf);
-            dirwatcher_event_dbg_print(dw_event);
+            message_dbg_print(msg);
             printf("\n");
 
-            free(dw_event->dirname);
-            dirwatcher_event_free(dw_event);
+            free(msg->message_union.change.event);
+            free(msg);
         } else if (0 == recv_return) {
             fprintf(stdout, "Client disconnected\n");
             break;
