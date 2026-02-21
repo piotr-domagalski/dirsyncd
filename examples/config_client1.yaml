@@ -1,0 +1,19 @@
+client:
+  name: client1
+  ssl:
+    cert: client1/client.crt
+    key: client1/client.key
+
+server:
+  address: 127.0.0.1
+  port: 42069
+  ssl:
+    cert: server/server.crt
+
+watched_dirs:
+  - name: test1
+    path: client1/test1
+    recurse: 0
+  - name: test2
+    path: client1/test2
+    recurse: 1
