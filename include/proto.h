@@ -9,7 +9,8 @@ typedef enum {
     MT_CHANGE,
     MT_REQ,
     MT_DATA,
-    MT_ERROR
+    MT_ERROR,
+    MT_FIN
 } message_type_t;
 
 typedef enum {
@@ -17,7 +18,7 @@ typedef enum {
 } error_code_t;
 
 typedef struct {
-    int temp;
+    char *client_name;
 } hello_message_t;
 
 typedef struct {
@@ -29,8 +30,9 @@ typedef struct {
 } change_message_t;
 
 typedef struct {
+    unsigned int id;
     char *dirname;
-    char *path;
+    char *relpath;
 } req_message_t;
 
 typedef struct {
@@ -43,6 +45,10 @@ typedef struct {
     error_code_t code;
 } error_message_t;
 
+typedef struct {
+    unsigned int id ;
+} fin_message_t;
+
 typedef union {
     hello_message_t hello;
     ack_message_t ack;
@@ -50,6 +56,7 @@ typedef union {
     req_message_t req;
     data_message_t data;
     error_message_t error;
+    fin_message_t fin;
 } message_union_t;
 
 typedef struct {
@@ -59,15 +66,24 @@ typedef struct {
 } message_t;
 
 char *serialise_message(message_t *message, char *buf, char *dirpath);
+//copies the data from buf into message, allocating when necessary - always use message_free(), not free()
+//message must be uninitialised to avoid leaks
 char *deserialise_message(message_t *message, char *buf, char *dirpath);
 
 void message_dbg_print(message_t *message);
-void message_pretty_print(message_t *message);
+//void message_pretty_print(message_t *message);
 
-
+//These do not copy their arguments, only references to them
+//Use free(), not message_free() if keeping the args around is desirable
+message_t *hello_message_create(char *client_name);
+message_t *ack_message_create(unsigned int id);
 message_t *change_message_create(dirwatcher_event_t *event);
+message_t *req_message_create(unsigned int id, char *dirname, char* relpath);
 message_t *data_message_create(unsigned int id, char *data, size_t data_len);
+message_t *error_message_create(error_code_t code);
+message_t *fin_message_create(unsigned int id);
 
+//recursively frees all members depending on message type
 void message_free(message_t *msg);
 
 #endif //__PROTO_H__
