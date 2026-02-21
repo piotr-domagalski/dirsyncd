@@ -9,8 +9,8 @@
 char *_serialise_hello_message(hello_message_t *message, char *buf);
 char *_deserialise_hello_message(hello_message_t *message, char *buf);
 
-char *_serialise_change_message(change_message_t *message, char *buf, char *dirpath);
-char *_deserialise_change_message(change_message_t *message, char *buf, char *dirpath);
+char *_serialise_change_message(change_message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
+char *_deserialise_change_message(change_message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
 
 char *_serialise_data_message(data_message_t *message, char *buf);
 char *_deserialise_data_message(data_message_t *message, char *buf);
@@ -27,7 +27,7 @@ char *_deserialise_req_message(req_message_t *message, char *buf);
 char *_serialise_fin_message(fin_message_t *message, char *buf);
 char *_deserialise_fin_message(fin_message_t *message, char *buf);
 
-char *serialise_message(message_t *message, char *buf, char *dirpath) {
+char *serialise_message(message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
     char *lenstart = serialise_u8(message->type, buf);
     char *lenend = serialise_int(0, lenstart);
     char *msgend = NULL;
@@ -39,7 +39,7 @@ char *serialise_message(message_t *message, char *buf, char *dirpath) {
             msgend = _serialise_ack_message(&message->message_union.ack, lenend);
             break;
         case MT_CHANGE:
-            msgend = _serialise_change_message(&message->message_union.change, lenend, dirpath);
+            msgend = _serialise_change_message(&message->message_union.change, lenend, dirs, dirs_len);
             break;
         case MT_REQ:
             msgend = _serialise_req_message(&message->message_union.req, lenend);
@@ -63,7 +63,7 @@ char *serialise_message(message_t *message, char *buf, char *dirpath) {
     return msgend;
 }
 
-char *deserialise_message(message_t *message, char *buf, char *dirpath) {
+char *deserialise_message(message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
     buf = deserialise_u8((int *) &message->type, buf);
     buf = deserialise_int(&message->length, buf);
     switch(message->type) {
@@ -74,7 +74,7 @@ char *deserialise_message(message_t *message, char *buf, char *dirpath) {
             buf = _deserialise_ack_message(&message->message_union.ack, buf);
             break;
         case MT_CHANGE:
-            buf = _deserialise_change_message(&message->message_union.change, buf, dirpath);
+            buf = _deserialise_change_message(&message->message_union.change, buf, dirs, dirs_len);
             break;
         case MT_REQ:
             buf = _deserialise_req_message(&message->message_union.req, buf);
@@ -207,12 +207,12 @@ char *_deserialise_hello_message(hello_message_t *message, char *buf) {
     return deserialise_string(message->client_name, buf);
 }
 
-char *_serialise_change_message(change_message_t *message, char *buf, char *dirpath) {
-    return serialise_dirwatcher_event(message->event, buf, dirpath);
+char *_serialise_change_message(change_message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
+    return serialise_dirwatcher_event(message->event, buf, dirs, dirs_len);
 }
-char *_deserialise_change_message(change_message_t *message, char *buf, char *dirpath) {
+char *_deserialise_change_message(change_message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
     message->event = dirwatcher_event_init();
-    return deserialise_dirwatcher_event(message->event, buf, dirpath);
+    return deserialise_dirwatcher_event(message->event, buf, dirs, dirs_len);
 }
 
 char *_serialise_data_message(data_message_t *message, char *buf) {

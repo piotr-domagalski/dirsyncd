@@ -14,6 +14,7 @@
 #include <errno.h>
 
 #include "serialisation.h"
+#include "consts.h"
 
 void _hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]);
 void _sprint_filepath(const char *dir, const char *name, char *filepath);
@@ -26,7 +27,7 @@ void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
 dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf) {
     dirwatcher_t *new_dw = malloc(sizeof(dirwatcher_t));
 
-    new_dw->file_hashes = hashmap_create(2);
+    new_dw->file_hashes = hashmap_create(HASHMAP_SIZE_EXP_DEFAULT);
 
     memset(new_dw->event_buf, 0, sizeof(new_dw->event_buf));
     new_dw->event_ptr = NULL;
@@ -281,17 +282,21 @@ void dirwatcher_event_dbg_print(dirwatcher_event_t *event) {
     printf("dirwatcher_event_t { file %s (dir %s): %s }", enumstr, event->dirname, event->file_realpath);
 }
 
-char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, char *dirpath) {
+char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
     buf = serialise_u8(event->type, buf);
     buf = serialise_string(event->dirname, buf);
+    char dirpath[PATH_MAX];
+    realpath(find_dirconf_by_name(event->dirname, dirs, dirs_len)->path, dirpath);
     char *relpath = event->file_realpath+strlen(dirpath)+1;
     buf = serialise_string(relpath, buf);
     return buf;
 }
 
-char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, char *dirpath) {
+char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
     buf = deserialise_u8((int *) &event->type, buf);
     buf = deserialise_string(event->dirname, buf);
+    char dirpath[PATH_MAX];
+    realpath(find_dirconf_by_name(event->dirname, dirs, dirs_len)->path, dirpath);
     char *dirend = stpcpy(event->file_realpath, dirpath);
     *dirend = '/'; ++dirend;
     buf = deserialise_string(dirend, buf);

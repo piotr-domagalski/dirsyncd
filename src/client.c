@@ -81,13 +81,13 @@ void client_main(conf_client_config_t *client_conf) {
         message_dbg_print(msg);
         printf("\n");
 
-        char *bufend = serialise_message(msg, writebuf, dirpath);
+        char *bufend = serialise_message(msg, writebuf, client_conf->dirs, client_conf->dirs_count);
         send(sock, writebuf, bufend-writebuf, 0);
 
         //dbg_print(writebuf, bufend-writebuf);
 
         message_t *msg2 = malloc(sizeof(message_t));
-        deserialise_message(msg2, writebuf, dirpath);
+        deserialise_message(msg2, writebuf, client_conf->dirs, client_conf->dirs_count);
         printf("Deserialised: "); message_dbg_print(msg); printf("\n");
 
         free(msg2->message_union.change.event);
@@ -99,10 +99,9 @@ void client_main(conf_client_config_t *client_conf) {
             int fd = open(dw_event->file_realpath, O_RDONLY);
             ssize_t bytes = read(fd, readbuf, FILE_READ_BUFSIZE);
             message_t *msg3 = data_message_create(69420, readbuf, bytes);
-            bufend = serialise_message(msg3, writebuf, NULL);
+            bufend = serialise_message(msg3, writebuf, client_conf->dirs, client_conf->dirs_count);
             send(sock, writebuf, bufend-writebuf, 0);
 
-            free(msg3->message_union.data.data);
             free(msg3);
         }
     };

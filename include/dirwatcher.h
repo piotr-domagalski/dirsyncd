@@ -51,7 +51,7 @@ dirwatcher_event_t *dirwatcher_event_init();
 void dirwatcher_event_free(dirwatcher_event_t *event);
 void dirwatcher_event_dbg_print(dirwatcher_event_t *event);
 
-char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, char *dirpath);
-char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, char *dirpath);
+char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
+char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
 
 #endif //__DIRWATCHER_H__

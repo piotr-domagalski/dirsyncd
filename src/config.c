@@ -82,3 +82,11 @@ void config_free(enum RUN_AS run_as,
     }
 }
 
+conf_watched_dir_t *find_dirconf_by_name(char *dirname, conf_watched_dir_t *dirs, size_t dirs_len) {
+    for(int i = 0; i < dirs_len; ++i) {
+        if (0 == strcmp(dirname, dirs[i].name)) {
+            return &(dirs[i]);
+        }
+    }
+    return NULL;
+}

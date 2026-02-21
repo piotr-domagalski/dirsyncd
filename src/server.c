@@ -13,15 +13,24 @@
 #include "dirwatcher.h"
 #include "proto.h"
 
+typedef struct {
+    int sock;
+    conf_server_config_t *conf;
+} rploop_args_t;
+
 void *receive_print_loop(void *arg) {
+    rploop_args_t *args = (rploop_args_t *)arg;
+
+    int sock = args->sock;
+    conf_server_config_t *conf = args->conf;
+
     char readbuf[BUFSIZE];
-    int sock = *((int *)arg);
     int recv_return;
     while(1) {
         recv_return=recv(sock, readbuf, BUFSIZE, 0);
         if(0 < recv_return) {
             message_t *msg = malloc(sizeof(message_t));
-            deserialise_message(msg, readbuf, "/path/to/dir/on/server");
+            deserialise_message(msg, readbuf, conf->dirs, conf->dirs_count);
 
             time_t now = time(NULL);
             struct tm time;
@@ -93,8 +102,11 @@ void server_main(conf_server_config_t *server_conf) {
         perror("recv() failed");
     }
 
+    rploop_args_t args;
+    args.sock = conn_sock;
+    args.conf = server_conf;
     pthread_t receive_print_loop_handle;
-    if (0 != pthread_create(&receive_print_loop_handle, NULL, receive_print_loop, &conn_sock)) {
+    if (0 != pthread_create(&receive_print_loop_handle, NULL, receive_print_loop, &args)) {
         perror("pthread_create() failed");
         exit(1);
     }

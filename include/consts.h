@@ -7,4 +7,6 @@
 #define PATH_BUFSIZE 4096
 #define FILE_READ_BUFSIZE 4096
 
+#define HASHMAP_SIZE_EXP_DEFAULT 6 //64 slots by default
+
 #endif // __CONSTS_H__

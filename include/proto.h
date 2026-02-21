@@ -65,10 +65,10 @@ typedef struct {
     message_union_t message_union;
 } message_t;
 
-char *serialise_message(message_t *message, char *buf, char *dirpath);
+char *serialise_message(message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
 //copies the data from buf into message, allocating when necessary - always use message_free(), not free()
 //message must be uninitialised to avoid leaks
-char *deserialise_message(message_t *message, char *buf, char *dirpath);
+char *deserialise_message(message_t *message, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);
 
 void message_dbg_print(message_t *message);
 //void message_pretty_print(message_t *message);
