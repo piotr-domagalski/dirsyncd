@@ -43,7 +43,8 @@ typedef struct {
 dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf);
 void dirwatcher_free(dirwatcher_t *dirwatcher);
 
-void dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
+//returns -1 when there are no events left, 0 otherwise
+int dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
 
 void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf);
 

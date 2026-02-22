@@ -7,4 +7,6 @@
 in_port_t parse_port(unsigned int port);
 struct in_addr parse_addr(char *buf);
 
+void set_nonblock(int fd);
+
 #endif // __NETWORKING_H__

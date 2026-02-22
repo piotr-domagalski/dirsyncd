@@ -15,6 +15,7 @@
 
 #include "serialisation.h"
 #include "consts.h"
+#include "networking.h"
 
 void _hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]);
 void _sprint_filepath(const char *dir, const char *name, char *filepath);
@@ -22,7 +23,7 @@ void _sprint_filepath(const char *dir, const char *name, char *filepath);
 void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname);
 void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event);
 
-void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
+int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
 
 dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf) {
     dirwatcher_t *new_dw = malloc(sizeof(dirwatcher_t));
@@ -41,6 +42,8 @@ dirwatcher_t *dirwatcher_create(conf_watched_dir_t *dir_conf) {
         perror("inotify_init() failed");
         exit(EXIT_FAILURE);
     }
+
+    set_nonblock(new_dw->infd);
 
     dirwatcher_add_dir(new_dw, dir_conf);
 
@@ -67,21 +70,28 @@ void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf) {
     close(dirfd);
 }
 
-void dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
+int dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     dw_event->type = DWET_NONE;
 
-    while(DWET_NONE == dw_event->type) {
-        _dirwatcher_next_event(dw, dw_event);
+    int ret = 0;
+    while (DWET_NONE == dw_event->type && 0 == ret) {
+        ret = _dirwatcher_next_event(dw, dw_event);
     }
+
+    return ret;
 }
 
-void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
+int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     if (NULL == dw->event_ptr ||
         0 == dw->event_buf_size ||
+        -1 == dw->event_buf_size ||
         dw->event_buf_size == dw->event_ptr - dw->event_buf) {
         //ran out of events, read from the inotify instance
+        errno=0;
         dw->event_buf_size = read(dw->infd, dw->event_buf, sizeof(dw->event_buf));
-        if (-1 == dw->event_buf_size) {
+        if (-1 == dw->event_buf_size && EAGAIN == errno) {
+            return -1;
+        } else if (-1 == dw->event_buf_size) {
             perror("read() failed");
             exit(EXIT_FAILURE);
         } else {
@@ -154,6 +164,8 @@ void _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
         dw_event->dirname = dw->wd2dirname[event->wd];
         dw_event->file_realpath = filepath;
     }
+
+    return 0;
 }
 
 void _sprint_filepath(const char *dir, const char *name, char *filepath) {

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <unistd.h>
+#include <fcntl.h>
 
 in_port_t parse_port(unsigned int port) {
     if (port >= 1<<16) {
@@ -31,3 +32,7 @@ struct in_addr parse_addr(char *buf) {
     return address;
 }
 
+void set_nonblock(int fd) {
+    int flag = fcntl(0, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flag | O_NONBLOCK, 0);
+}
