@@ -3,6 +3,9 @@
 #include <openssl/sha.h>
 #include <string.h>
 #include <stdlib.h>
+#include <fcntl.h>
+#include "consts.h"
+#include <unistd.h>
 
 record_t *_hashmap_lookup_backend(record_t *records, unsigned int size_exp, const char *key);
 record_t *_hashmap_lookup_backend_hash(record_t *records, unsigned int size_exp, const unsigned char key[HASH_SIZE]);
@@ -163,4 +166,22 @@ void hashmap_dbg_print(hashmap_t *map) {
             printf("\n");
         }
     }
+}
+
+void sprint_filepath(const char *dir, const char *name, char *filepath) {
+    sprintf(filepath, "%s/%s", dir, name);
+}
+
+void hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]) {
+    //TODO: switch to EVP_Digest* Functions
+    //printf("path: %s\n", filepath);
+
+    int fd = open(filepath, O_RDONLY);
+    char contents[FILE_READ_BUFSIZE];
+    ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE-1);
+    contents[buflen] = '\0';
+    //printf("contents:\n%s\n", contents);
+
+    SHA256((const unsigned char *)contents, buflen, hash_dest);
+    //printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
 }

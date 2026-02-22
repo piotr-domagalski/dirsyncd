@@ -17,9 +17,6 @@
 #include "consts.h"
 #include "networking.h"
 
-void _hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]);
-void _sprint_filepath(const char *dir, const char *name, char *filepath);
-
 void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname);
 void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event);
 
@@ -129,9 +126,9 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     else if (event->mask & IN_CLOSE_WRITE || event->mask & IN_MODIFY ||
              event->mask & IN_CREATE || event->mask & IN_MOVED_TO) {
         char filepath[PATH_MAX];
-        _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
+        sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
         unsigned char hash[HASH_SIZE];
-        _hash_file_contents(filepath, hash);
+        hash_file_contents(filepath, hash);
 
         record_t * file_hash_record = hashmap_lookup(dw->file_hashes, filepath);
         //printf("possible change of file %s:\n", filepath);
@@ -151,7 +148,7 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     } else if (event->mask & IN_DELETE || event->mask & IN_MOVED_FROM) {
         dw_event->type = DWET_DELETED;
         char filepath[PATH_MAX];
-        _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
+        sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
         hashmap_delete(dw->file_hashes, filepath);
     } else if (event->mask & IN_DELETE_SELF) { printf("IN_DELETE_SELF: "); }
     //TODO: fix move handling (currently handled as separate create and delete events)
@@ -160,30 +157,12 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
 
     if(DWET_NONE != dw_event->type) {
         char *filepath = malloc(PATH_MAX);
-        _sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
+        sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
         dw_event->dirname = dw->wd2dirname[event->wd];
         dw_event->file_realpath = filepath;
     }
 
     return 0;
-}
-
-void _sprint_filepath(const char *dir, const char *name, char *filepath) {
-    sprintf(filepath, "%s/%s", dir, name);
-}
-
-void _hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]) {
-    //TODO: switch to EVP_Digest* Functions
-    //printf("path: %s\n", filepath);
-
-    int fd = open(filepath, O_RDONLY);
-    char contents[FILE_READ_BUFSIZE];
-    ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE-1);
-    contents[buflen] = '\0';
-    //printf("contents:\n%s\n", contents);
-
-    SHA256((const unsigned char *)contents, buflen, hash_dest);
-    //printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
 }
 
 void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname) {
@@ -217,9 +196,9 @@ void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname) {
             close(childfd);
         } else if (DT_REG == dir_ent->d_type) {
             char filepath[PATH_MAX];
-            _sprint_filepath(dirpath, dir_ent->d_name, filepath);
+            sprint_filepath(dirpath, dir_ent->d_name, filepath);
             unsigned char hash[HASH_SIZE];
-            _hash_file_contents(filepath, hash);
+            hash_file_contents(filepath, hash);
             hashmap_insert(dw->file_hashes, filepath, hash);
             printf("added hashmap record for %s\n", filepath);
         }

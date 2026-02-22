@@ -31,4 +31,7 @@ void hash_dbg_print(unsigned char hash[HASH_SIZE]);
 void record_dbg_print(record_t *record);
 void hashmap_dbg_print(hashmap_t *map);
 
+void hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]);
+void sprint_filepath(const char *dir, const char *name, char *filepath);
+
 #endif //__HASHMAP_H__
