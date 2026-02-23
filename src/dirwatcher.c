@@ -127,15 +127,14 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
              event->mask & IN_CREATE || event->mask & IN_MOVED_TO) {
         char filepath[PATH_MAX];
         sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
-        unsigned char hash[HASH_SIZE];
-        hash_file_contents(filepath, hash);
+        file_info_t *file_info = file_info_create(dw->wd2dirname[event->wd], filepath);
 
         record_t * file_hash_record = hashmap_lookup(dw->file_hashes, filepath);
         //printf("possible change of file %s:\n", filepath);
         if (NULL == file_hash_record) {
             //printf("no record - created\n");
             dw_event->type = DWET_CREATED;
-        } else if (0 != memcmp(hash, file_hash_record->value_hash, HASH_SIZE)) {
+        } else if (0 != memcmp(file_info->content_hash, file_hash_record->file_info->content_hash, HASH_SIZE)) {
             //printf("record: "); record_dbg_print(file_hash_record); printf("\n");
             dw_event->type = DWET_CHANGED;
         } else {
@@ -144,7 +143,7 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
             dw_event->type = DWET_NONE;
         }
 
-        hashmap_insert(dw->file_hashes, filepath, hash);
+        hashmap_insert(dw->file_hashes, filepath, file_info, 0);
     } else if (event->mask & IN_DELETE || event->mask & IN_MOVED_FROM) {
         dw_event->type = DWET_DELETED;
         char filepath[PATH_MAX];
@@ -197,9 +196,8 @@ void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname) {
         } else if (DT_REG == dir_ent->d_type) {
             char filepath[PATH_MAX];
             sprint_filepath(dirpath, dir_ent->d_name, filepath);
-            unsigned char hash[HASH_SIZE];
-            hash_file_contents(filepath, hash);
-            hashmap_insert(dw->file_hashes, filepath, hash);
+            file_info_t *file_info = file_info_create(dirname, filepath);
+            hashmap_insert(dw->file_hashes, filepath, file_info, 0);
             printf("added hashmap record for %s\n", filepath);
         }
     }

@@ -6,8 +6,22 @@
 #define HASH_SIZE (256/8)
 
 typedef struct {
+    char *dirname;
+    char *abspath;
+    char *relpath;
+    //mode_t attribs;
+    unsigned char content_hash[HASH_SIZE];
+} file_info_t;
+
+file_info_t *file_info_create(char *dirname, char *abspath);
+void file_info_free(file_info_t *fi);
+void file_info_dbg_print(file_info_t *fi);
+int file_info_hash_cmp(file_info_t *fi1, file_info_t *fi2);
+
+typedef struct {
     unsigned char key_hash[HASH_SIZE];
-    unsigned char value_hash[HASH_SIZE];
+    file_info_t *file_info;
+    unsigned char dirty;
 } record_t;
 
 typedef struct {
@@ -21,9 +35,9 @@ void hashmap_free(hashmap_t *map);
 
 void hashmap_resize(hashmap_t *map, size_t new_size_exp);
 
-record_t * hashmap_insert(hashmap_t *map, const char *key, const unsigned char value[HASH_SIZE]);
-record_t *hashmap_lookup(hashmap_t *map, const char *key);
-int hashmap_delete(hashmap_t *map, const char *key);
+record_t *hashmap_insert(hashmap_t *map, const char *abspath, file_info_t *file_info, unsigned char dirty);
+record_t *hashmap_lookup(hashmap_t *map, const char *abspath);
+int hashmap_delete(hashmap_t *map, const char *abspath);
 
 int record_is_empty(record_t *record);
 

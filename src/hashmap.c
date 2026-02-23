@@ -7,11 +7,35 @@
 #include "consts.h"
 #include <unistd.h>
 
+file_info_t *file_info_create(char *dirname, char *abspath) {
+    file_info_t *fi = malloc(sizeof(file_info_t));
+    fi->dirname = malloc(strlen(dirname)+1);
+    strcpy(fi->dirname, dirname);
+    fi->abspath = malloc(strlen(abspath)+1);
+    strcpy(fi->abspath, abspath);
+    fi->relpath = 0;
+    hash_file_contents(abspath, fi->content_hash);
+    return fi;
+}
+
+void file_info_free(file_info_t *fi) {
+    if (NULL != fi) {
+        free(fi->dirname);
+        free(fi->abspath);
+        free(fi);
+    }
+}
+
+int file_info_hash_cmp(file_info_t *fi1, file_info_t *fi2) {
+    return memcmp(fi1->content_hash, fi2->content_hash, HASH_SIZE);
+}
+
 record_t *_hashmap_lookup_backend(record_t *records, unsigned int size_exp, const char *key);
 record_t *_hashmap_lookup_backend_hash(record_t *records, unsigned int size_exp, const unsigned char key[HASH_SIZE]);
 
 record_t *_hashmap_next(record_t *records, unsigned int size_exp, record_t *record);
 record_t *_hashmap_prev(record_t *records, unsigned int size_exp, record_t *record);
+
 
 hashmap_t *hashmap_create(size_t size_exp) {
     size_t size = 1 << size_exp;
@@ -39,15 +63,14 @@ void hashmap_resize(hashmap_t *map, size_t new_size_exp) {
          record-map->records < 1 << map->size_exp;
          ++record) {
         record_t *new_record = _hashmap_lookup_backend_hash(new_records, new_size_exp, record->key_hash);
-        memcpy(new_record->key_hash, record->key_hash, HASH_SIZE);
-        memcpy(new_record->value_hash, record->value_hash, HASH_SIZE);
+        memcpy(new_record, record, sizeof(record_t));
     }
     free(map->records);
     map->records = new_records;
     map->size_exp = new_size_exp;
 }
 
-record_t *hashmap_insert(hashmap_t *map, const char *key, const unsigned char value_hash[HASH_SIZE]) {
+record_t *hashmap_insert(hashmap_t *map, const char *key, file_info_t *file_info, unsigned char dirty) {
     //if(map->count > (1 << (map->size_exp-3))) {
     //    hashmap_resize(map, map->size_exp+1);
     //}
@@ -57,13 +80,15 @@ record_t *hashmap_insert(hashmap_t *map, const char *key, const unsigned char va
         record = _hashmap_lookup_backend(map->records, map->size_exp, key);
         if (record == NULL) {
             fprintf(stderr, "Error: failed to allocate more space for a hashmap (this should never happen)\n");
-            exit(1);
+            exit(EXIT_FAILURE);
         }
     }
     unsigned char key_hash[HASH_SIZE];
     SHA256((const unsigned char *)key, strlen(key), key_hash);
     memcpy(record->key_hash, key_hash, HASH_SIZE);
-    memcpy(record->value_hash, value_hash, HASH_SIZE);
+    file_info_free(record->file_info);
+    record->file_info = file_info;
+    record->dirty = dirty;
     ++map->count;
     return record;
 }
@@ -77,6 +102,7 @@ record_t *hashmap_lookup(hashmap_t *map, const char *key) {
 int hashmap_delete(hashmap_t *map, const char *key) {
     record_t *record = _hashmap_lookup_backend(map->records, map->size_exp, key);
     if(record != NULL && !record_is_empty(record)) {
+        file_info_free(record->file_info);
         memset(record, 0, sizeof(record_t));
         --map->count;
         record = _hashmap_next(map->records, map->size_exp, record);
@@ -134,8 +160,7 @@ record_t *_hashmap_prev(record_t *records, unsigned int size_exp, record_t *reco
 
 int record_is_empty(record_t *record){
     for(int i = 0; i < HASH_SIZE; ++i) {
-        if (0 != record->key_hash[i] ||
-            0 != record->value_hash[i]) {
+        if (0 != record->key_hash[i]) {
             return 0;
         }
     }
@@ -148,12 +173,18 @@ void hash_dbg_print(unsigned char hash[HASH_SIZE]) {
     }
 }
 
+void file_info_dbg_print(file_info_t *fi) {
+    printf("{ dirname=%s path=%s hash=", fi->dirname, fi->abspath);
+    hash_dbg_print(fi->content_hash);
+    printf(" }");
+}
+
 void record_dbg_print(record_t *record) {
     printf("{");
     hash_dbg_print(record->key_hash);
-    printf(": ");
-    hash_dbg_print(record->value_hash);
-    printf("}");
+    printf(": file_info=");
+    file_info_dbg_print(record->file_info);
+    printf(", dirty=%d }", record->dirty);
 }
 
 void hashmap_dbg_print(hashmap_t *map) {
