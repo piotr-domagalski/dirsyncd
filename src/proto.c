@@ -1,10 +1,13 @@
 #include "proto.h"
 #include "dirwatcher.h"
 #include "serialisation.h"
+#include "networking.h"
 
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
+#include <sys/socket.h>
 
 char *_serialise_hello_message(hello_message_t *message, char *buf);
 char *_deserialise_hello_message(hello_message_t *message, char *buf);
@@ -222,6 +225,71 @@ void message_free(message_t *msg) {
     free(msg);
 }
 
+proto_socket_t *proto_socket_create(int sockfd) {
+    set_nonblock(sockfd);
+    proto_socket_t *sock = malloc(sizeof(proto_socket_t));
+    sock->sockfd = sockfd;
+    sock->next_msg_ptr = sock->recv_buf;
+    sock->recv_buf_size = 0;
+    return sock;
+}
+
+void proto_socket_free(proto_socket_t *sock) {
+    free(sock);
+}
+
+ssize_t _peek_next_msg_len(proto_socket_t *sock) {
+    int type;
+    int length;
+    char *buf = deserialise_u8(&type, sock->next_msg_ptr);
+    deserialise_int(&length, buf);
+    return length;
+}
+
+ssize_t proto_socket_read_message(
+    proto_socket_t *sock,
+    message_t *msg,
+    conf_watched_dir_t *dirs,
+    size_t dirs_len
+) {
+    //ensure there is a whole message in the buffer
+    ssize_t buf_bytes_left = sock->recv_buf_size - (sock->next_msg_ptr - sock->recv_buf);
+    if (buf_bytes_left < 5 ||
+        buf_bytes_left < _peek_next_msg_len(sock)) {
+        if(sock->next_msg_ptr != sock->recv_buf) {
+            memcpy(sock->recv_buf, sock->next_msg_ptr, buf_bytes_left);
+            sock->next_msg_ptr = sock->recv_buf;
+            sock->recv_buf_size = buf_bytes_left;
+        }
+        ssize_t recv_len = recv(sock->sockfd,
+                                sock->recv_buf + sock->recv_buf_size,
+                                SOCK_BUFSIZE - sock->recv_buf_size,
+                                0);
+        if (0 == recv_len) {
+            return 0;
+        } else if (-1 == recv_len && (EAGAIN == errno || EWOULDBLOCK == errno)) {
+            return -1;
+        } else {
+            sock->recv_buf_size += recv_len;
+        }
+    }
+
+    //deserialise it and update next_msg_ptr
+    char *old_msg_ptr = sock->next_msg_ptr;
+    sock->next_msg_ptr = deserialise_message(msg, sock->next_msg_ptr, dirs, dirs_len);
+    return sock->next_msg_ptr - old_msg_ptr;
+}
+
+ssize_t proto_socket_write_message(
+    proto_socket_t *sock,
+    message_t *msg,
+    conf_watched_dir_t *dirs,
+    size_t dirs_len
+) {
+    char *msgend = serialise_message(msg, sock->send_buf, dirs, dirs_len);
+    return send(sock->sockfd, sock->send_buf, msgend-sock->send_buf, 0);
+}
+
 //(de)serialisation helpers
 char *_serialise_hello_message(hello_message_t *message, char *buf) {
     return serialise_string(message->client_name, buf);
@@ -291,7 +359,9 @@ char *_deserialise_fin_message(fin_message_t *message, char *buf) {
 
 //message_dbg_print helpers
 void _data_message_dbg_print(data_message_t *msg) {
-    printf("data_msg_t { id=%u data_len=%lu data=%s }", msg->id, msg->data_len, msg->data);
+    printf("data_msg_t { id=%u data_len=%lu ", msg->id, msg->data_len);
+    if (msg->data_len != 0) { printf("data=%s ", msg->data); }
+    printf("}");
 }
 
 void _change_message_dbg_print(change_message_t *msg) {

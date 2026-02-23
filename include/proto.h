@@ -86,4 +86,31 @@ message_t *fin_message_create(unsigned int id);
 //recursively frees all members depending on message type
 void message_free(message_t *msg);
 
+typedef struct {
+    int sockfd;
+    char recv_buf[SOCK_BUFSIZE];
+    char send_buf[SOCK_BUFSIZE];
+    char *next_msg_ptr;
+    ssize_t recv_buf_size;
+} proto_socket_t;
+
+proto_socket_t *proto_socket_create(int sockfd);
+void proto_socket_free(proto_socket_t *sock);
+
+//returns:
+//  0 when client disconnects,
+//  -1 on recv error (incl. EAGAIN),
+//  length of read message otherwise
+ssize_t proto_socket_read_message(
+    proto_socket_t *sock,
+    message_t *msg,
+    conf_watched_dir_t *dirs,
+    size_t dirs_len);
+//returns: send() return value (passed through as-is)
+ssize_t proto_socket_write_message(
+    proto_socket_t *sock,
+    message_t *msg,
+    conf_watched_dir_t *dirs,
+    size_t dirs_len);
+
 #endif //__PROTO_H__

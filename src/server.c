@@ -24,14 +24,23 @@ void *receive_print_loop(void *arg) {
     int sock = args->sock;
     conf_server_config_t *conf = args->conf;
 
-    char readbuf[BUFSIZE];
-    int recv_return;
-    while(1) {
-        recv_return=recv(sock, readbuf, BUFSIZE, 0);
-        if(0 < recv_return) {
-            message_t *msg = malloc(sizeof(message_t));
-            deserialise_message(msg, readbuf, conf->dirs, conf->dirs_count);
+    proto_socket_t *protosock = proto_socket_create(sock);
 
+    message_t *hello_msg = malloc(sizeof(message_t));
+    ssize_t msglen = proto_socket_read_message(protosock, hello_msg, conf->dirs, conf->dirs_count);
+    if(0 < msglen) {
+        printf("Received: ");
+        message_dbg_print(hello_msg);
+        printf("\n");
+    } else if (0 > msglen) {
+        perror("proto_socket_read_message() failed");
+    }
+    message_free(hello_msg);
+
+    while(1) {
+        message_t *msg = malloc(sizeof(message_t));
+        ssize_t read_return = proto_socket_read_message(protosock, msg, conf->dirs, conf->dirs_count);
+        if(0 < read_return) {
             time_t now = time(NULL);
             struct tm time;
             gmtime_r(&now, &time);
@@ -42,14 +51,18 @@ void *receive_print_loop(void *arg) {
             message_dbg_print(msg);
             printf("\n");
 
-            printf("msg_len=%d recv_return=%d\n", msg->length, recv_return);
+            //printf("msg_len=%d recv_return=%ld\n", msg->length, read_return);
 
             message_free(msg);
-        } else if (0 == recv_return) {
+        } else if (0 == read_return) {
             fprintf(stdout, "Client disconnected\n");
             break;
+        } else if (0 > read_return && (EAGAIN == errno || EWOULDBLOCK == errno)) {
+            //printf(".");
+            //fflush(stdout);
+            //sleep(1);
         } else {
-            perror("recv() failed");
+            perror("proto_socket_read_message() failed");
             break;
         }
     }
@@ -86,20 +99,10 @@ void server_main(conf_server_config_t *server_conf) {
         goto cleanup;
     }
 
-    char buf[BUFSIZE];
-    memset(buf, 0, BUFSIZE);
-
     int conn_sock = accept(sock, NULL, NULL);
     if (-1 == conn_sock) {
         perror("accept() failed");
         goto cleanup;
-    }
-    ssize_t msglen = recv(conn_sock, buf, BUFSIZE-1, 0);
-    buf[msglen]='\0';
-    if(0 < msglen) {
-        printf("Received: %s\n", buf);
-    } else if (0 > msglen) {
-        perror("recv() failed");
     }
 
     rploop_args_t args;
