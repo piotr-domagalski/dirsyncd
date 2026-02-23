@@ -30,7 +30,7 @@ typedef struct {
 } change_message_t;
 
 typedef struct {
-    unsigned int id;
+    unsigned char dl;
     char *dirname;
     char *relpath;
 } req_message_t;
@@ -78,7 +78,7 @@ void message_dbg_print(message_t *message);
 message_t *hello_message_create(char *client_name);
 message_t *ack_message_create(unsigned int id);
 message_t *change_message_create(dirwatcher_event_t *event);
-message_t *req_message_create(unsigned int id, char *dirname, char* relpath);
+message_t *req_message_create(unsigned char dl, char *dirname, char* relpath);
 message_t *data_message_create(unsigned int id, char *data, size_t data_len);
 message_t *error_message_create(error_code_t code);
 message_t *fin_message_create(unsigned int id);

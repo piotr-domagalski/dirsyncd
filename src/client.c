@@ -29,6 +29,14 @@ void dbg_print(char *buf, size_t len) {
     printf("\n");
 }
 
+void upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_client_config_t *client_conf);
+void download_file(proto_socket_t *ps,
+                   char *abspath,
+                   char *time_buf,
+                   conf_client_config_t *client_conf,
+                   dirwatcher_t *dw
+);
+
 void client_main(conf_client_config_t *client_conf) {
 
     dirwatcher_t *dw = dirwatcher_create(&(client_conf->dirs[0]));
@@ -84,22 +92,84 @@ void client_main(conf_client_config_t *client_conf) {
             free(change_msg);
 
             if(DWET_CREATED == dw_event.type || DWET_CHANGED == dw_event.type) {
-                int fd = open(dw_event.file_realpath, O_RDONLY);
-                ssize_t bytes = read(fd, readbuf, FILE_READ_BUFSIZE);
-                message_t *data_msg = data_message_create(69420, readbuf, bytes);
-                ssize_t sent_len = proto_socket_write_message(protosock,
-                                                              data_msg,
-                                                              client_conf->dirs,
-                                                              client_conf->dirs_count);
-
-                printf("%s ", time_buf);
-                message_dbg_print(data_msg);
-                printf("\n");
-                free(data_msg);
-                close(fd);
+                upload_file(protosock, dw_event.file_realpath, time_buf, client_conf);
             }
         }
         //dbg_print(writebuf, bufend-writebuf);
         //printf("."); fflush(stdout); sleep(1);
     };
 }
+
+void upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_client_config_t *client_conf) {
+    message_t *ack = ack_message_create(0);
+    proto_socket_write_message(ps, ack, client_conf->dirs, client_conf->dirs_count);
+    free(ack);
+
+    char readbuf[FILE_READ_BUFSIZE];
+    int fd = open(abspath, O_RDONLY);
+    while(1) {
+        //read chunk
+        ssize_t bytes = read(fd, readbuf, FILE_READ_BUFSIZE);
+        if(0 == bytes) { break; }
+        //create message
+        message_t *data_msg = data_message_create(69420, readbuf, bytes);
+        //write chunk
+        ssize_t sent_len = proto_socket_write_message(ps,
+                                                      data_msg,
+                                                      client_conf->dirs,
+                                                      client_conf->dirs_count);
+
+        printf("%s ", time_buf);
+        message_dbg_print(data_msg);
+        printf("\n");
+        free(data_msg);
+    }
+    close(fd);
+
+    message_t *fin = fin_message_create(0);
+    proto_socket_write_message(ps, fin, client_conf->dirs, client_conf->dirs_count);
+    free(fin);
+}
+
+void download_file(proto_socket_t *ps,
+                   char *abspath,
+                   char *time_buf,
+                   conf_client_config_t *client_conf,
+                   dirwatcher_t *dw
+) {
+    message_t *ack = ack_message_create(0);
+    proto_socket_write_message(ps, ack, client_conf->dirs, client_conf->dirs_count);
+    free(ack);
+
+    char readbuf[FILE_READ_BUFSIZE];
+    int fd = open(abspath, O_WRONLY | O_CREAT);
+    int fin_received = 0;
+    while (!fin_received) {
+        message_t *msg = malloc(sizeof(message_t));
+        ssize_t read_len = proto_socket_read_message(ps,
+                                                     msg,
+                                                     client_conf->dirs,
+                                                     client_conf->dirs_count);
+        switch (msg->type) {
+            case MT_FIN:
+                fin_received = 1;
+                break;
+            case MT_DATA:
+                write(fd, msg->message_union.data.data, msg->message_union.data.data_len);
+                break;
+            default:
+                fprintf(stderr, "Unexpected message type (%d) while downloading - ignoring", msg->type);
+                break;
+        }
+
+        printf("%s ", time_buf);
+        message_dbg_print(msg);
+        printf("\n");
+        message_free(msg);
+    }
+    close(fd);
+    record_t *record = hashmap_lookup(dw->file_hashes, abspath);
+    file_info_t *fi = file_info_create(record->file_info->dirname, abspath);
+    hashmap_insert(dw->file_hashes, abspath, fi, 0);
+}
+

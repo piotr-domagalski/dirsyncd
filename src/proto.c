@@ -127,6 +127,9 @@ void message_dbg_print(message_t *message) {
         case MT_ERROR:
             _error_message_dbg_print(&message->message_union.error);
             break;
+        case MT_FIN:
+            _fin_message_dbg_print(&message->message_union.fin);
+            break;
         default:
             fprintf(stderr, "Error: attempted to debug print unimplemented message type (%u)\n", message->type);
             break;
@@ -158,11 +161,11 @@ message_t *change_message_create(dirwatcher_event_t *event) {
     return msg;
 }
 
-message_t *req_message_create(unsigned int id, char *dirname, char* relpath) {
+message_t *req_message_create(unsigned char dl, char *dirname, char* relpath) {
     message_t *msg = malloc(sizeof(message_t));
-    msg->type = MT_DATA;
+    msg->type = MT_REQ;
     msg->length = -1; //TODO
-    msg->message_union.req.id = id;
+    msg->message_union.req.dl = dl;
     msg->message_union.req.dirname = dirname;
     msg->message_union.req.relpath = relpath;
     return msg;
@@ -183,6 +186,14 @@ message_t *error_message_create(error_code_t code) {
     msg->type = MT_ERROR;
     msg->length = -1; //TODO
     msg->message_union.error.code = code;
+    return msg;
+}
+
+message_t *fin_message_create(unsigned int id) {
+    message_t *msg = malloc(sizeof(message_t));
+    msg->type = MT_FIN;
+    msg->length = -1; //TODO
+    msg->message_union.fin.id = id;
     return msg;
 }
 
@@ -336,7 +347,7 @@ char *_deserialise_error_message(error_message_t *message, char *buf) {
 }
 
 char *_serialise_req_message(req_message_t *message, char *buf) {
-    buf = serialise_uint(message->id, buf);
+    buf = serialise_u8(message->dl, buf);
     buf = serialise_string(message->dirname, buf);
     buf = serialise_string(message->relpath, buf);
     return buf;
@@ -344,7 +355,7 @@ char *_serialise_req_message(req_message_t *message, char *buf) {
 char *_deserialise_req_message(req_message_t *message, char *buf) {
     message->dirname = malloc(PATH_MAX);
     message->relpath = malloc(PATH_MAX);
-    buf = deserialise_uint(&message->id, buf);
+    buf = deserialise_u8((int *)&message->dl, buf);
     buf = deserialise_string(message->dirname, buf);
     buf = deserialise_string(message->relpath, buf);
     return buf;
@@ -360,7 +371,13 @@ char *_deserialise_fin_message(fin_message_t *message, char *buf) {
 //message_dbg_print helpers
 void _data_message_dbg_print(data_message_t *msg) {
     printf("data_msg_t { id=%u data_len=%lu ", msg->id, msg->data_len);
-    if (msg->data_len != 0) { printf("data=%s ", msg->data); }
+    if (msg->data_len != 0) {
+        char *str = malloc(msg->data_len+1);
+        memcpy(str, msg->data, msg->data_len);
+        str[msg->data_len]='\0';
+        printf("data=%s ", str);
+        free(str);
+    }
     printf("}");
 }
 
@@ -379,7 +396,7 @@ void _error_message_dbg_print(error_message_t *msg) {
 }
 
 void _req_message_dbg_print(req_message_t *msg) {
-    printf("req_msg_t { id=%u dirname=%s relpath=%s }", msg->id, msg->dirname, msg->relpath);
+    printf("req_msg_t { dl=%u dirname=%s relpath=%s }", msg->dl, msg->dirname, msg->relpath);
 }
 
 void _hello_message_dbg_print(hello_message_t *msg) {
