@@ -11,6 +11,9 @@ server:
     cert: server/server.crt
 
 watched_dirs:
+  - name: test1
+    path: client2/test1
+    recurse: 0
   - name: test2
     path: client2/test2
     recurse: 1

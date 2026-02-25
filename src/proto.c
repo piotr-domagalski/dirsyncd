@@ -288,6 +288,9 @@ ssize_t proto_socket_read_message(
     //deserialise it and update next_msg_ptr
     char *old_msg_ptr = sock->next_msg_ptr;
     sock->next_msg_ptr = deserialise_message(msg, sock->next_msg_ptr, dirs, dirs_len);
+    printf("read message from fd=%d: ", sock->sockfd);
+    message_dbg_print(msg);
+    printf("\n");
     return sock->next_msg_ptr - old_msg_ptr;
 }
 
@@ -298,6 +301,9 @@ ssize_t proto_socket_write_message(
     size_t dirs_len
 ) {
     char *msgend = serialise_message(msg, sock->send_buf, dirs, dirs_len);
+    printf("writing message to fd=%d: ", sock->sockfd);
+    message_dbg_print(msg);
+    printf("\n");
     return send(sock->sockfd, sock->send_buf, msgend-sock->send_buf, 0);
 }
 
