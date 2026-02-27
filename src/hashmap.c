@@ -206,13 +206,25 @@ void sprint_filepath(const char *dir, const char *name, char *filepath) {
 void hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]) {
     //TODO: switch to EVP_Digest* Functions
     //printf("path: %s\n", filepath);
+    memset(hash_dest, 0, HASH_SIZE);
 
     int fd = open(filepath, O_RDONLY);
-    char contents[FILE_READ_BUFSIZE];
-    ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE-1);
-    contents[buflen] = '\0';
-    //printf("contents:\n%s\n", contents);
-
-    SHA256((const unsigned char *)contents, buflen, hash_dest);
+    if (-1 == fd) {
+        perror("hash_file_contents: open() failed");
+        exit(EXIT_FAILURE);
+    }
+    char contents[FILE_READ_BUFSIZE+1+HASH_SIZE];
+    ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE);
+    while (0 < buflen) {
+        //contents[buflen] = '\0';
+        //printf("contents:\n%s\n", contents);
+        memcpy(contents+buflen, hash_dest, HASH_SIZE);
+        SHA256((const unsigned char *)contents, buflen+HASH_SIZE, hash_dest);
+        buflen = read(fd, contents, FILE_READ_BUFSIZE);
+    }
+    if (-1 == buflen) {
+        perror("hash_file_contents: read() failed");
+        exit(EXIT_FAILURE);
+    }
     //printf("hash: "); hash_dbg_print(hash_dest); printf("\n");
 }
