@@ -126,8 +126,8 @@ void server_main(conf_server_config_t *server_conf) {
     memset(fd2ci, 0, sizeof(fd2ci));
     int client_socket;
     for (;;) {
-        select_timeout.tv_sec = 3;
-        select_timeout.tv_usec = 0;
+        select_timeout.tv_sec = SELECT_TIMEOUT_S;
+        select_timeout.tv_usec = SELECT_TIMEOUT_US;
 
         read_sockets = current_sockets;
         DEBUG_STMT(printf("\n\nselect running... "));

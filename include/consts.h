@@ -11,4 +11,6 @@
 
 #define CLIENT_NAME_MAX 256
 
+#define SELECT_TIMEOUT_S 3
+#define SELECT_TIMEOUT_US 0
 #endif // __CONSTS_H__

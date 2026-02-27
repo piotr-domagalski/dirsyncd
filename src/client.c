@@ -72,8 +72,27 @@ void client_main(conf_client_config_t *client_conf) {
         exit(EXIT_FAILURE);
     }
 
+    fd_set select_fds, read_fds;
+    int max_fd = sock > dw->infd ? sock : dw->infd;
+    FD_ZERO(&select_fds);
+    FD_ZERO(&read_fds);
+    FD_SET(sock, &select_fds);
+    FD_SET(dw->infd, &select_fds);
+    struct timeval select_timeout;
+
     dirwatcher_event_t dw_event;
     while (1) {
+        select_timeout.tv_sec = SELECT_TIMEOUT_S;
+        select_timeout.tv_usec = SELECT_TIMEOUT_US;
+        read_fds = select_fds;
+
+        int select_status = select(max_fd+1, &read_fds, NULL, NULL, &select_timeout);
+        if (-1 == select_status) {
+            perror("select() failed");
+            close(sock);
+            exit(EXIT_FAILURE);
+        }
+
         while (0 == dirwatcher_next_event(dw, &dw_event)) {
             message_t *change_msg = change_message_create(&dw_event);
 
