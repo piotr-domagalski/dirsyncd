@@ -150,7 +150,11 @@ void upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_client_
     free(ack);
 
     char readbuf[FILE_READ_BUFSIZE];
-    int fd = open(abspath, O_RDONLY);
+    int fd = open(abspath, O_RDONLY, 0777);
+    if (-1 == fd) {
+        perror("upload: open() failed");
+        exit(EXIT_FAILURE);
+    }
     while(1) {
         //read chunk
         ssize_t bytes = read(fd, readbuf, FILE_READ_BUFSIZE);
@@ -197,18 +201,29 @@ void download_file(proto_socket_t *ps,
     free(ack);
 
     char readbuf[FILE_READ_BUFSIZE];
-    int fd = open(abspath, O_WRONLY | O_CREAT | O_TRUNC);
+    int fd = open(abspath, O_WRONLY | O_CREAT | O_TRUNC, 0777);
+    if (-1 == fd) {
+        perror("download: open() failed");
+        exit(EXIT_FAILURE);
+    }
     int fin_received = 0;
+    set_block(ps->sockfd);
     while (!fin_received) {
         message_t *msg = malloc(sizeof(message_t));
         ssize_t read_len = proto_socket_read_message(ps,
                                                      msg,
                                                      client_conf->dirs,
                                                      client_conf->dirs_count);
+        /*
         if(-1 == read_len && (EAGAIN == errno || EWOULDBLOCK == errno)) {
             sleep(1);
             free(msg);
             continue;
+        }
+        */
+        if(-1 == read_len) {
+            perror("download: open() failed");
+            exit(EXIT_FAILURE);
         }
         switch (msg->type) {
             case MT_FIN:
@@ -227,6 +242,7 @@ void download_file(proto_socket_t *ps,
         //printf("\n");
         message_free(msg);
     }
+    set_nonblock(ps->sockfd);
     close(fd);
     record_t *record = hashmap_lookup(dw->file_hashes, abspath);
     file_info_t *fi = file_info_create(get_dirname_by_abspath(abspath, client_conf->dirs, client_conf->dirs_count), abspath);

@@ -24,10 +24,21 @@
 #define DEBUG_STMT(WHAT) do { } while (0)
 #endif
 
+typedef enum {
+    CS_AWAIT_HELLO,
+    //CS_SYNC,
+    CS_RECV_CHANGES,
+    CS_AWAIT_DL_ACK,
+    CS_DOWNLOADING,
+    CS_AWAIT_UL_ACK,
+    CS_UPLOADING,
+} client_state_t;
+
 typedef struct {
     char *name;
     int fd;
     proto_socket_t *ps;
+    client_state_t state;
 } client_info_t;
 
 client_info_t *client_info_create(int fd);
@@ -35,20 +46,28 @@ void client_info_free(client_info_t *ci);
 
 fd_set current_sockets, read_sockets, write_sockets;
 int max_fd = 0;
+int listen_sock;
 client_info_t *fd2ci[_POSIX_OPEN_MAX];
+//dirwatcher_event_t *current_event = NULL;
+int current_file_fd = 0;
 
 typedef struct {
     int sock;
     conf_server_config_t *conf;
 } rploop_args_t;
 
-void *receive_print_loop(void *arg);
+//void *receive_print_loop(void *arg);
 
-void handle_new_connection(int fd, conf_server_config_t *server_conf);
-void download_and_broadcast_file(int sock, int fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf);
+int handle_new_connection(int fd, message_t *msg, conf_server_config_t *server_conf);
+void init_download(int listen_sock, int sender_fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf);
+void download_and_broadcast_part(int listen_sock, int sender_fd, message_t *msg, char *time_buf, conf_server_config_t *server_conf);
+
+/*
+void download_and_broadcast_file(int listen_sock, int sender_fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf);
 int skip_until_ack(proto_socket_t *ps, char *abspath, char *time_buf, conf_server_config_t *server_conf);
 void server_upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_server_config_t *server_conf);
 void server_download_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_server_config_t *server_conf);
+*/
 
 void server_main(conf_server_config_t *server_conf) {
     in_port_t port = parse_port(server_conf->server.port);
@@ -60,28 +79,28 @@ void server_main(conf_server_config_t *server_conf) {
     listen_sockaddr.sin_port = htons(port);
     listen_sockaddr.sin_addr = listen_addr;
 
-    int sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (-1 == sock) {
+    listen_sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (-1 == listen_sock) {
         perror("socket() failed");
         exit(EXIT_FAILURE);
     }
 
     int yes = 1;
-    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(int));
-    set_nonblock(sock);
+    setsockopt(listen_sock, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(int));
+    set_nonblock(listen_sock);
 
-    if (-1 == bind(sock, (struct sockaddr*) &listen_sockaddr, sizeof(struct sockaddr_in))) {
+    if (-1 == bind(listen_sock, (struct sockaddr*) &listen_sockaddr, sizeof(struct sockaddr_in))) {
         perror("bind() failed");
         goto cleanup;
     }
 
-    if (-1 == listen(sock, 10)) {
+    if (-1 == listen(listen_sock, 10)) {
         perror("listen() failed");
         goto cleanup;
     }
 
     /*
-    int conn_sock = accept(sock, NULL, NULL);
+    int conn_sock = accept(listen_sock, NULL, NULL);
     if (-1 == conn_sock) {
         perror("accept() failed");
         goto cleanup;
@@ -105,7 +124,6 @@ void server_main(conf_server_config_t *server_conf) {
     struct timeval select_timeout;
 
     memset(fd2ci, 0, sizeof(fd2ci));
-
     int client_socket;
     for (;;) {
         select_timeout.tv_sec = 3;
@@ -116,19 +134,19 @@ void server_main(conf_server_config_t *server_conf) {
         int select_status = select(max_fd+1, &read_sockets, NULL, NULL, &select_timeout);
         if (-1 == select_status) {
             perror("select() failed");
-            close(sock);
+            close(listen_sock);
             exit(EXIT_FAILURE);
         } else {
             DEBUG_STMT(printf("selected %d sockets in total\n", select_status));
         }
 
-        client_socket=accept(sock,NULL,NULL);
+        client_socket=accept(listen_sock,NULL,NULL);
         if(-1 == client_socket) {
             if (EAGAIN == errno || EWOULDBLOCK == errno) {
                 DEBUG_STMT(printf("accept() would've blocked\n"));
             } else {
                 perror("accept() failed");
-                close(sock);
+                close(listen_sock);
                 exit(EXIT_FAILURE);
             }
         } else {
@@ -144,53 +162,75 @@ void server_main(conf_server_config_t *server_conf) {
         char now_str[64];
         strftime(now_str, sizeof(now_str), "%H:%M:%S", &time);
 
-        DEBUG_STMT(printf("receiving sock=%d max_fd=%d\n", sock, max_fd));
-        for(int fd = sock+1; fd <= max_fd; fd = fd+1) {
-            DEBUG_STMT(printf("checking %d... ", fd));
-            if (FD_ISSET(fd, &read_sockets) == atoi("0")) {
+        DEBUG_STMT(printf("receiving sock=%d max_fd=%d\n", listen_sock, max_fd));
+        for(int fd = listen_sock+1; fd <= max_fd; fd = fd+1) {
+            if (0 == FD_ISSET(fd, &current_sockets)) { continue; }
+            if (0 == FD_ISSET(fd, &read_sockets)) {
                 DEBUG_STMT(printf("nothing to read\n"));
-            } else {
-                if(NULL == fd2ci[fd]->name) {
-                    handle_new_connection(fd, server_conf);
-                    continue;
-                } else {
-                int cont = 1;
-                    while(cont) {
-                        message_t *msg = malloc(sizeof(message_t));
-                        ssize_t read_return = proto_socket_read_message(fd2ci[fd]->ps,
-                                                                        msg,
-                                                                        server_conf->dirs,
-                                                                        server_conf->dirs_count);
-                        if (0 < read_return) {
-                            //printf("%s %s: ", now_str, fd2ci[fd]->name);
-                            //message_dbg_print(msg);
-                            //printf("\n");
-                            if(MT_CHANGE == msg->type) {
-                                download_and_broadcast_file(sock, fd, &msg->message_union.change, now_str, server_conf);
+                continue;
+            }
+
+            int cont=1;
+            while(cont) {
+                message_t *msg = malloc(sizeof(message_t));
+                ssize_t read_return = proto_socket_read_message(fd2ci[fd]->ps,
+                                                                msg,
+                                                                server_conf->dirs,
+                                                                server_conf->dirs_count);
+                if (0 < read_return) {
+                    printf("%s %s state=%d msg=", now_str, fd2ci[fd]->name, fd2ci[fd]->state);
+                    message_dbg_print(msg);
+                    printf("\n");
+                    switch (fd2ci[fd]->state) {
+                        case CS_AWAIT_HELLO:
+                            if (-1 == handle_new_connection(fd, msg, server_conf)) {
+                                cont = 0; //the 
                             }
-                            message_free(msg);
-                        } else if (-1 == read_return && (EAGAIN == errno || EWOULDBLOCK == errno)) {
                             break;
-                        } else if (-1 == read_return) {
-                            fprintf(stderr, "recv() failed: %m\n");
-                            close(fd);
-                            FD_CLR(fd, &current_sockets);
-                            FD_CLR(fd, &write_sockets);
-                            client_info_free(fd2ci[fd]);
-                            fd2ci[fd] = NULL;
+                        case CS_RECV_CHANGES:
+                            if(MT_CHANGE == msg->type) {
+                                init_download(listen_sock, fd, &msg->message_union.change, now_str, server_conf);
+                                //download_and_broadcast_file(listen_sock, fd, &msg->message_union.change, now_str, server_conf);
+                            }
+                        case CS_AWAIT_UL_ACK:
+                            if(MT_ACK == msg->type) {
+                                fd2ci[fd]->state=CS_UPLOADING;
+                            }
                             break;
-                        } else {
-                            printf("sock %d closed by client\n", fd);
-                            close(fd);
-                            FD_CLR(fd, &current_sockets);
-                            FD_CLR(fd, &write_sockets);
-                            client_info_free(fd2ci[fd]);
-                            fd2ci[fd] = NULL;
+                        case CS_AWAIT_DL_ACK:
+                            if(MT_ACK == msg->type) {
+                                fd2ci[fd]->state=CS_DOWNLOADING;
+                            }
                             break;
-                        }
+                        case CS_DOWNLOADING:
+                            //do nothing
+                            break;
+                        case CS_UPLOADING:
+                            download_and_broadcast_part(listen_sock, fd, msg, now_str, server_conf);
+                            break;
                     }
+                    message_free(msg);
+                } else if (-1 == read_return && (EAGAIN == errno || EWOULDBLOCK == errno)) {
+                    break;
+                } else if (-1 == read_return) {
+                    fprintf(stderr, "recv() failed: %m\n");
+                    close(fd);
+                    FD_CLR(fd, &current_sockets);
+                    FD_CLR(fd, &write_sockets);
+                    client_info_free(fd2ci[fd]);
+                    fd2ci[fd] = NULL;
+                    break;
+                } else {
+                    printf("sock %d closed by client\n", fd);
+                    close(fd);
+                    FD_CLR(fd, &current_sockets);
+                    FD_CLR(fd, &write_sockets);
+                    client_info_free(fd2ci[fd]);
+                    fd2ci[fd] = NULL;
+                    break;
                 }
             }
+            if (NULL != fd2ci[fd]) { printf("%s %s state=%d\n", now_str, fd2ci[fd]->name, fd2ci[fd]->state); }
         }
 
         // if(1 == received) {
@@ -211,7 +251,7 @@ void server_main(conf_server_config_t *server_conf) {
         // }
     }
 cleanup:
-    close(sock);
+    close(listen_sock);
     config_free(RUN_AS_SERVER, server_conf, NULL);
     exit(EXIT_FAILURE);
 };
@@ -222,6 +262,7 @@ client_info_t *client_info_create(int fd) {
     client->name = NULL;
     client->fd = fd;
     client->ps = proto_socket_create(fd);
+    client->state = CS_AWAIT_HELLO;
     return client;
 }
 
@@ -233,6 +274,7 @@ void client_info_free(client_info_t *ci) {
     free(ci);
 }
 
+/*
 void *receive_print_loop(void *arg) {
     rploop_args_t *args = (rploop_args_t *)arg;
 
@@ -284,36 +326,103 @@ void *receive_print_loop(void *arg) {
     close(sock);
     pthread_exit(NULL);
 }
+*/
 
-void handle_new_connection(int fd, conf_server_config_t *server_conf) {
-    message_t *msg = malloc(sizeof(message_t));
-    ssize_t read_len = proto_socket_read_message(fd2ci[fd]->ps,
-                                                 msg,
-                                                 server_conf->dirs,
-                                                 server_conf->dirs_count);
-    if(0 < read_len ) {
-        if (msg->type == MT_HELLO) {
-            char *name = malloc(strlen(msg->message_union.hello.client_name)+1);
-            strcpy(name, msg->message_union.hello.client_name);
-            fd2ci[fd]->name = name;
-        }
-        message_free(msg);
+// returns: -1 on failure, 0 otherwise
+int handle_new_connection(int fd, message_t *msg, conf_server_config_t *server_conf) {
+    if (msg->type == MT_HELLO) {
+        char *name = malloc(strlen(msg->message_union.hello.client_name)+1);
+        strcpy(name, msg->message_union.hello.client_name);
+        fd2ci[fd]->name = name;
+        fd2ci[fd]->state = CS_RECV_CHANGES;
+        return 0;
     } else {
         printf("Invalid message from sock %d - expected hello, got:\n\t", fd);
-        if (0 < read_len) { message_dbg_print(msg); }
-        else { printf("no message"); }
-        printf("\n");
+        message_dbg_print(msg);
         close(fd);
         FD_CLR(fd, &current_sockets);
         FD_CLR(fd, &write_sockets);
         client_info_free(fd2ci[fd]);
         fd2ci[fd]=NULL;
-        free(msg);
+        message_free(msg);
+        return -1;
     }
 }
 
-void download_and_broadcast_file(int sock, int fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf) {
-    client_info_t *sender = fd2ci[fd];
+void init_download(int listen_sock, int sender_fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf) {
+    if(DWET_CREATED != msg->event->type && DWET_CHANGED != msg->event->type) { return; }
+    client_info_t *sender = fd2ci[sender_fd];
+
+    //current_event=msg->event;
+    sender->state=CS_AWAIT_UL_ACK;
+
+    char dirpath[PATH_MAX];
+    realpath(find_dirconf_by_name(msg->event->dirname, server_conf->dirs, server_conf->dirs_count)->path, dirpath);
+    char *relpath = msg->event->file_realpath+strlen(dirpath)+1;
+    current_file_fd = open(msg->event->file_realpath, O_WRONLY | O_CREAT | O_TRUNC, 0777);
+
+    if(-1 == current_file_fd) {
+        perror("init_download: open() failed");
+        exit(EXIT_FAILURE);
+    }
+
+    message_t *ulreq = req_message_create(0, msg->event->dirname, relpath);
+    proto_socket_write_message(sender->ps,
+                               ulreq,
+                               server_conf->dirs,
+                               server_conf->dirs_count);
+    free(ulreq);
+
+    message_t *dlreq = req_message_create(1, msg->event->dirname, relpath);
+    for(int receiver_fd = listen_sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
+        if(receiver_fd == sender_fd) { continue; }
+        client_info_t *receiver = fd2ci[receiver_fd];
+        if (1 == FD_ISSET(receiver_fd, &current_sockets)) {
+            receiver->state = CS_AWAIT_DL_ACK;
+            proto_socket_write_message(fd2ci[receiver_fd]->ps,
+                                       dlreq,
+                                       server_conf->dirs,
+                                       server_conf->dirs_count);
+        }
+    }
+}
+
+void download_and_broadcast_part(int listen_sock, int sender_fd, message_t *msg, char *time_buf, conf_server_config_t *server_conf) {
+    int fin_received = 0;
+    switch (msg->type) {
+        case MT_FIN:
+            fin_received = 1;
+            fd2ci[sender_fd]->state = CS_RECV_CHANGES;
+            close(current_file_fd);
+            current_file_fd = 0;
+            //dirwatcher_event_free(current_event);
+            //current_event = NULL;
+            break;
+        case MT_DATA:
+            write(current_file_fd, msg->message_union.data.data, msg->message_union.data.data_len);
+            break;
+        default:
+            fprintf(stderr, "Unexpected message type (%d) while downloading - ignoring", msg->type);
+            return;
+    }
+
+    for(int receiver_fd = listen_sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
+        if(receiver_fd == sender_fd) { continue; }
+        if (0 == FD_ISSET(receiver_fd, &current_sockets)) { continue; }
+
+        proto_socket_write_message(fd2ci[receiver_fd]->ps,
+                                   msg,
+                                   server_conf->dirs,
+                                   server_conf->dirs_count);
+        if(fin_received) {
+            fd2ci[receiver_fd]->state = CS_RECV_CHANGES;
+        }
+    }
+}
+
+/*
+void download_and_broadcast_file(int listen_sock, int sender_fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf) {
+    client_info_t *sender = fd2ci[sender_fd];
     char dirpath[PATH_MAX];
     realpath(find_dirconf_by_name(msg->event->dirname, server_conf->dirs, server_conf->dirs_count)->path, dirpath);
     char *relpath = msg->event->file_realpath+strlen(dirpath)+1;
@@ -324,12 +433,11 @@ void download_and_broadcast_file(int sock, int fd, change_message_t *msg, char *
                                server_conf->dirs_count);
     free(ulreq);
 
-
     if(DWET_CREATED == msg->event->type || DWET_CHANGED == msg->event->type) {
         message_t *dlreq = req_message_create(1, msg->event->dirname, relpath);
-        for(int receiver_fd = sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
+        for(int receiver_fd = listen_sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
             if(receiver_fd == sender->fd) { continue; }
-            else if (1 == FD_ISSET(fd, &current_sockets)) {
+            else if (1 == FD_ISSET(receiver_fd, &current_sockets)) {
                 proto_socket_write_message(fd2ci[receiver_fd]->ps,
                                            dlreq,
                                            server_conf->dirs,
@@ -339,15 +447,17 @@ void download_and_broadcast_file(int sock, int fd, change_message_t *msg, char *
 
         server_download_file(sender->ps, msg->event->file_realpath, time_buf, server_conf);
 
-        for(int receiver_fd = sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
+        for(int receiver_fd = listen_sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
             if(receiver_fd == sender->fd) { continue; }
-            else if (1 == FD_ISSET(fd, &current_sockets)) {
+            else if (1 == FD_ISSET(receiver_fd, &current_sockets)) {
                 server_upload_file(fd2ci[receiver_fd]->ps, msg->event->file_realpath, time_buf, server_conf);
             }
         }
     }
 }
+*/
 
+/*
 int skip_until_ack(proto_socket_t *ps, char *abspath, char *time_buf, conf_server_config_t *server_conf) {
     int skip = 1;
     while(skip) {
@@ -372,7 +482,9 @@ int skip_until_ack(proto_socket_t *ps, char *abspath, char *time_buf, conf_serve
     }
     return 0;
 }
+*/
 
+/*
 void server_upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_server_config_t *server_conf) {
     if (-1 == skip_until_ack(ps, abspath, time_buf, server_conf)) {
         perror("server_upload_file() failed");
@@ -380,7 +492,11 @@ void server_upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_
     }
 
     char readbuf[FILE_READ_BUFSIZE];
-    int fd = open(abspath, O_RDONLY);
+    int fd = open(abspath, O_RDONLY, 0777);
+    if (-1 == fd) {
+        perror("upload: open() failed");
+        exit(EXIT_FAILURE);
+    }
     while(1) {
         ssize_t bytes = read(fd, readbuf, FILE_READ_BUFSIZE);
         if(0 == bytes) { break; }
@@ -401,7 +517,9 @@ void server_upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_
     proto_socket_write_message(ps, fin, server_conf->dirs, server_conf->dirs_count);
     free(fin);
 }
+*/
 
+/*
 void server_download_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_server_config_t *server_conf) {
     if (-1 == skip_until_ack(ps, abspath, time_buf, server_conf)) {
         perror("server_download_file() failed");
@@ -409,7 +527,11 @@ void server_download_file(proto_socket_t *ps, char *abspath, char *time_buf, con
     }
 
     char readbuf[FILE_READ_BUFSIZE];
-    int fd = open(abspath, O_WRONLY | O_CREAT | O_TRUNC);
+    int fd = open(abspath, O_WRONLY | O_CREAT | O_TRUNC, 0777);
+    if (-1 == fd) {
+        perror("download: open() failed");
+        exit(EXIT_FAILURE);
+    }
     int fin_received = 0;
     while (!fin_received) {
         message_t *msg = malloc(sizeof(message_t));
@@ -441,4 +563,5 @@ void server_download_file(proto_socket_t *ps, char *abspath, char *time_buf, con
     }
     close(fd);
 }
+*/
 

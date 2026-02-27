@@ -36,3 +36,7 @@ void set_nonblock(int fd) {
     int flag = fcntl(0, F_GETFL, 0);
     fcntl(fd, F_SETFL, flag | O_NONBLOCK, 0);
 }
+void set_block(int fd) {
+    int flag = fcntl(0, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flag & (~O_NONBLOCK), 0);
+}
