@@ -2,6 +2,7 @@
 #define __HASHMAP_H__ 1
 
 #include <stddef.h>
+#include <sys/types.h>
 
 #define HASH_SIZE (256/8)
 
@@ -9,7 +10,7 @@ typedef struct {
     char *dirname;
     char *abspath;
     char *relpath;
-    //mode_t attribs;
+    mode_t attribs;
     unsigned char content_hash[HASH_SIZE];
 } file_info_t;
 

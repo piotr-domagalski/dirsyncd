@@ -33,8 +33,8 @@ typedef struct {
     dirwatcher_event_type_t type;
     char *dirname;
     char *file_realpath;
+    mode_t attribs; //for attrib change only
     /*
-    mode_t mode; //for attrib change only
     char *new_dirname; //for moves only
     char *new_realpath;
     */
@@ -48,7 +48,7 @@ int dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event);
 
 void dirwatcher_add_dir(dirwatcher_t *dw, conf_watched_dir_t *dir_conf);
 
-dirwatcher_event_t *dirwatcher_event_create(dirwatcher_event_type_t type, char *dirname, char *file_realpath);
+dirwatcher_event_t *dirwatcher_event_create(dirwatcher_event_type_t type, char *dirname, char *file_realpath, mode_t attribs);
 void dirwatcher_event_dbg_print(dirwatcher_event_t *event);
 
 char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len);

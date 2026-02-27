@@ -119,17 +119,22 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     printf("\n");
     */
 
+    char filepath[PATH_MAX];
+    sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
+    record_t * file_hash_record = hashmap_lookup(dw->file_hashes, filepath);
+    file_info_t *file_info = file_info_create(dw->wd2dirname[event->wd], filepath);
+
     if (event->mask & IN_ATTRIB) {
         //TODO: check for changes
-        //dw_event->type = DWET_ATTRIBS;
+        if (NULL == file_hash_record) {
+            dw_event->type = DWET_CREATED;
+        } else if (file_hash_record->file_info->attribs != file_info->attribs) {
+            dw_event->type = DWET_ATTRIBS;
+        }
     }
     else if (event->mask & IN_CLOSE_WRITE || event->mask & IN_MODIFY ||
              event->mask & IN_CREATE || event->mask & IN_MOVED_TO) {
-        char filepath[PATH_MAX];
-        sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
-        file_info_t *file_info = file_info_create(dw->wd2dirname[event->wd], filepath);
 
-        record_t * file_hash_record = hashmap_lookup(dw->file_hashes, filepath);
         //printf("possible change of file %s:\n", filepath);
         if (NULL == file_hash_record) {
             //printf("no record - created\n");
@@ -159,6 +164,7 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
         sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
         dw_event->dirname = dw->wd2dirname[event->wd];
         dw_event->file_realpath = filepath;
+        dw_event->attribs = file_info->attribs;
     }
 
     return 0;
@@ -245,11 +251,12 @@ void _dirwatcher_dbg_print_inotify_event(const struct inotify_event *event) {
     else { printf(" name=%s\n", event->name); }
 }
 
-dirwatcher_event_t *dirwatcher_event_create(dirwatcher_event_type_t type, char *dirname, char *file_realpath) {
+dirwatcher_event_t *dirwatcher_event_create(dirwatcher_event_type_t type, char *dirname, char *file_realpath, mode_t attribs) {
     dirwatcher_event_t *dw_event = malloc(sizeof(dirwatcher_event_t));
     dw_event->type = type;
     dw_event->dirname = dirname;
     dw_event->file_realpath = file_realpath;
+    dw_event->attribs = attribs;
     return dw_event;
 }
 
@@ -263,11 +270,12 @@ void dirwatcher_event_dbg_print(dirwatcher_event_t *event) {
         case DWET_ATTRIBS: enumstr = "attributes changed"; break;
         case DWET_MOVED: enumstr = "moved"; break;
     }
-    printf("dirwatcher_event_t { file %s (dir %s): %s }", enumstr, event->dirname, event->file_realpath);
+    printf("dirwatcher_event_t { file %s (dir %s, attribs=%o): %s }", enumstr, event->dirname, event->attribs, event->file_realpath);
 }
 
 char *serialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_watched_dir_t *dirs, size_t dirs_len) {
     buf = serialise_u8(event->type, buf);
+    buf = serialise_uint(event->attribs, buf);
     buf = serialise_string(event->dirname, buf);
     char dirpath[PATH_MAX];
     realpath(find_dirconf_by_name(event->dirname, dirs, dirs_len)->path, dirpath);
@@ -280,6 +288,7 @@ char *deserialise_dirwatcher_event(dirwatcher_event_t *event, char *buf, conf_wa
     event->dirname = malloc(PATH_MAX);
     event->file_realpath = malloc(PATH_MAX);
     buf = deserialise_u8((int *) &event->type, buf);
+    buf = deserialise_uint(&event->attribs, buf);
     buf = deserialise_string(event->dirname, buf);
     char dirpath[PATH_MAX];
     realpath(find_dirconf_by_name(event->dirname, dirs, dirs_len)->path, dirpath);

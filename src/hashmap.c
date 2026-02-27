@@ -6,15 +6,24 @@
 #include <fcntl.h>
 #include "consts.h"
 #include <unistd.h>
+#include <sys/stat.h>
 
 file_info_t *file_info_create(char *dirname, char *abspath) {
     file_info_t *fi = malloc(sizeof(file_info_t));
+
     fi->dirname = malloc(strlen(dirname)+1);
     strcpy(fi->dirname, dirname);
+
     fi->abspath = malloc(strlen(abspath)+1);
     strcpy(fi->abspath, abspath);
+
     fi->relpath = 0;
+
     hash_file_contents(abspath, fi->content_hash);
+
+    struct stat st;
+    stat(abspath, &st);
+    fi->attribs = st.st_mode;
     return fi;
 }
 
