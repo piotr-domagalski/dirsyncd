@@ -125,7 +125,6 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     file_info_t *file_info = file_info_create(dw->wd2dirname[event->wd], filepath);
 
     if (event->mask & IN_ATTRIB) {
-        //TODO: check for changes
         if (NULL == file_hash_record) {
             dw_event->type = DWET_CREATED;
         } else if (file_hash_record->file_info->attribs != file_info->attribs) {

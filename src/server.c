@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include "server.h"
 #include "networking.h"
@@ -59,7 +60,7 @@ typedef struct {
 //void *receive_print_loop(void *arg);
 
 int handle_new_connection(int fd, message_t *msg, conf_server_config_t *server_conf);
-void init_download(int listen_sock, int sender_fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf);
+void init_download(int listen_sock, int sender_fd, message_t *message, char *time_buf, conf_server_config_t *server_conf);
 void download_and_broadcast_part(int listen_sock, int sender_fd, message_t *msg, char *time_buf, conf_server_config_t *server_conf);
 
 /*
@@ -189,7 +190,7 @@ void server_main(conf_server_config_t *server_conf) {
                             break;
                         case CS_RECV_CHANGES:
                             if(MT_CHANGE == msg->type) {
-                                init_download(listen_sock, fd, &msg->message_union.change, now_str, server_conf);
+                                init_download(listen_sock, fd, msg, now_str, server_conf);
                                 //download_and_broadcast_file(listen_sock, fd, &msg->message_union.change, now_str, server_conf);
                             }
                         case CS_AWAIT_UL_ACK:
@@ -349,8 +350,38 @@ int handle_new_connection(int fd, message_t *msg, conf_server_config_t *server_c
     }
 }
 
-void init_download(int listen_sock, int sender_fd, change_message_t *msg, char *time_buf, conf_server_config_t *server_conf) {
-    if(DWET_CREATED != msg->event->type && DWET_CHANGED != msg->event->type) { return; }
+void init_download(int listen_sock, int sender_fd, message_t *message, char *time_buf, conf_server_config_t *server_conf) {
+    if(MT_CHANGE != message->type) { return; }
+
+    change_message_t *msg = &message->message_union.change;
+
+    if(DWET_ATTRIBS == msg->event->type) {
+        chmod(msg->event->file_realpath, msg->event->attribs);
+
+        for(int receiver_fd = listen_sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
+            if(receiver_fd == sender_fd) { continue; }
+            if (1 == FD_ISSET(receiver_fd, &current_sockets)) {
+                proto_socket_write_message(fd2ci[receiver_fd]->ps,
+                                           message,
+                                           server_conf->dirs,
+                                           server_conf->dirs_count);
+            }
+        }
+        return;
+    } else if (DWET_DELETED == msg->event->type) {
+        remove(msg->event->file_realpath);
+
+        for(int receiver_fd = listen_sock+1; receiver_fd <= max_fd; receiver_fd = receiver_fd+1) {
+            if(receiver_fd == sender_fd) { continue; }
+            if (1 == FD_ISSET(receiver_fd, &current_sockets)) {
+                proto_socket_write_message(fd2ci[receiver_fd]->ps,
+                                           message,
+                                           server_conf->dirs,
+                                           server_conf->dirs_count);
+            }
+        }
+        return;
+    } else if (DWET_CREATED != msg->event->type && DWET_CHANGED != msg->event->type) { return; }
     client_info_t *sender = fd2ci[sender_fd];
 
     //current_event=msg->event;

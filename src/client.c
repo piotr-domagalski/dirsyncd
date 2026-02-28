@@ -21,9 +21,7 @@
 #include <limits.h> // MAX_PATH
 #include <time.h>
 #include <openssl/sha.h>
-
-void upload_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_client_config_t *client_conf);
-void download_file(proto_socket_t *ps, char *abspath, char *time_buf, conf_client_config_t *client_conf, dirwatcher_t *dw);
+#include <sys/stat.h>
 
 void dbg_print(char *buf, size_t len) {
     for(int i = 0; i < len; ++i) {
@@ -129,7 +127,22 @@ void client_main(conf_client_config_t *client_conf) {
             strftime(now_str, sizeof(now_str), "%H:%M:%S", &time);
 
             if (0 < read_bytes) {
-                if (MT_REQ == msg->type) {
+                if (MT_CHANGE == msg->type) {
+                    change_message_t *change = &msg->message_union.change;
+                    if(DWET_ATTRIBS == change->event->type) {
+                        chmod(change->event->file_realpath, change->event->attribs);
+                        record_t *r = hashmap_lookup(dw->file_hashes, change->event->file_realpath);
+                        if (NULL != r) { r->file_info->attribs = change->event->attribs; }
+                    } else if (DWET_DELETED == change->event->type) {
+                        remove(change->event->file_realpath);
+                        hashmap_delete(dw->file_hashes, change->event->file_realpath);
+                    } else {
+                        printf("unexpected event type (%d) received from server - ignoring\n",
+                               change->event->type);
+                        message_dbg_print(msg);
+                        printf("\n");
+                    }
+                } else if (MT_REQ == msg->type) {
                     char abspath[PATH_MAX];
                     char relpath[PATH_MAX];
                     conf_watched_dir_t *dirconf = find_dirconf_by_name(
@@ -144,10 +157,9 @@ void client_main(conf_client_config_t *client_conf) {
                         upload_file(protosock, abspath, now_str, client_conf);
                     }
                 } else {
-                    printf("unexpected message type (%d) while reading reqs", msg->type);
+                    printf("unexpected message type (%d) received from server - ignoring\n", msg->type);
                     message_dbg_print(msg);
                     printf("\n");
-                    exit(EXIT_FAILURE);
                 }
             } else if (0 == read_bytes) {
                 perror("server died");

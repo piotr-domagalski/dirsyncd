@@ -7,6 +7,7 @@
 #include "consts.h"
 #include <unistd.h>
 #include <sys/stat.h>
+#include <errno.h>
 
 file_info_t *file_info_create(char *dirname, char *abspath) {
     file_info_t *fi = malloc(sizeof(file_info_t));
@@ -22,8 +23,16 @@ file_info_t *file_info_create(char *dirname, char *abspath) {
     hash_file_contents(abspath, fi->content_hash);
 
     struct stat st;
-    stat(abspath, &st);
-    fi->attribs = st.st_mode;
+    errno = 0;
+    int stat_ret = stat(abspath, &st);
+    if (-1 == stat_ret && ENOENT == errno) {
+        fi->attribs = 0;
+    } else if (-1 == stat_ret) {
+        perror("file_info_create: stat() failed");
+        exit(EXIT_FAILURE);
+    } else {
+        fi->attribs = st.st_mode;
+    }
     return fi;
 }
 
@@ -217,11 +226,16 @@ void hash_file_contents(const char *filepath, unsigned char hash_dest[HASH_SIZE]
     //printf("path: %s\n", filepath);
     memset(hash_dest, 0, HASH_SIZE);
 
+    errno = 0;
     int fd = open(filepath, O_RDONLY);
-    if (-1 == fd) {
+    if (-1 == fd && ENOENT == errno) {
+        memset(hash_dest, 0, HASH_SIZE);
+        return;
+    } else if (-1 == fd) {
         perror("hash_file_contents: open() failed");
         exit(EXIT_FAILURE);
     }
+
     char contents[FILE_READ_BUFSIZE+1+HASH_SIZE];
     ssize_t buflen = read(fd, contents, FILE_READ_BUFSIZE);
     while (0 < buflen) {
