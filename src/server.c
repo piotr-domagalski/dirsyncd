@@ -212,9 +212,11 @@ void server_main(conf_server_config_t *server_conf) {
                     }
                     message_free(msg);
                 } else if (-1 == read_return && (EAGAIN == errno || EWOULDBLOCK == errno)) {
+                    free(msg);
                     break;
                 } else if (-1 == read_return) {
                     fprintf(stderr, "recv() failed: %m\n");
+                    free(msg);
                     close(fd);
                     FD_CLR(fd, &current_sockets);
                     FD_CLR(fd, &write_sockets);
@@ -223,6 +225,7 @@ void server_main(conf_server_config_t *server_conf) {
                     break;
                 } else {
                     printf("sock %d closed by client\n", fd);
+                    free(msg);
                     close(fd);
                     FD_CLR(fd, &current_sockets);
                     FD_CLR(fd, &write_sockets);
@@ -416,6 +419,7 @@ void init_download(int listen_sock, int sender_fd, message_t *message, char *tim
                                        server_conf->dirs_count);
         }
     }
+    free(dlreq);
 }
 
 void download_and_broadcast_part(int listen_sock, int sender_fd, message_t *msg, char *time_buf, conf_server_config_t *server_conf) {

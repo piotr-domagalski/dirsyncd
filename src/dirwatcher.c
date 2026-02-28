@@ -159,13 +159,15 @@ int _dirwatcher_next_event(dirwatcher_t *dw, dirwatcher_event_t *dw_event) {
     //else if (event->mask & IN_MOVED_TO) {    printf("IN_MOVED_TO:    "); }
 
     if(DWET_NONE != dw_event->type) {
-        char *filepath = malloc(PATH_MAX);
+        char *filepath = malloc(PATH_MAX); //TODO: properly fix this leak
+                                           //(malloc whole events and return them)
         sprint_filepath(dw->wd2path[event->wd], event->name, filepath);
         dw_event->dirname = dw->wd2dirname[event->wd];
         dw_event->file_realpath = filepath;
         dw_event->attribs = file_info->attribs;
     }
 
+    file_info_free(file_info);
     return 0;
 }
 
@@ -180,7 +182,7 @@ void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname) {
 
     char fd_path[PATH_MAX];
     sprintf(fd_path, "/proc/self/fd/%d", dirfd);
-    char *dirpath = malloc(PATH_MAX);
+    char dirpath[PATH_MAX];
     readlink(fd_path, dirpath, PATH_MAX);
 
     errno = 0;
@@ -197,7 +199,7 @@ void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname) {
                 printf("openat(%d, %s) success\n", dirfd, dir_ent->d_name);
             }
             _dirwatcher_add_dir_recurse(dw, childfd, dirname);
-            close(childfd);
+            //close(childfd); // the recursive call already closes it with closedir
         } else if (DT_REG == dir_ent->d_type) {
             char filepath[PATH_MAX];
             sprint_filepath(dirpath, dir_ent->d_name, filepath);
@@ -209,6 +211,11 @@ void _dirwatcher_add_dir_recurse(dirwatcher_t* dw, int dirfd, char *dirname) {
 
     if(0 != errno) {
         perror("readdir() failed");
+        exit(EXIT_FAILURE);
+    }
+
+    if (-1 == closedir(dir)) {
+        perror("closedir() failed");
         exit(EXIT_FAILURE);
     }
 

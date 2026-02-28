@@ -109,6 +109,7 @@ void client_main(conf_client_config_t *client_conf) {
                                                           client_conf->dirs,
                                                           client_conf->dirs_count);
             free(change_msg);
+            free(dw_event.file_realpath); //hacky solution for the dirwatcher_next_event leak
         }
 
         //dbg_print(writebuf, bufend-writebuf);
@@ -161,6 +162,7 @@ void client_main(conf_client_config_t *client_conf) {
                     message_dbg_print(msg);
                     printf("\n");
                 }
+                message_free(msg);
             } else if (0 == read_bytes) {
                 perror("server died");
                 exit(EXIT_FAILURE);
